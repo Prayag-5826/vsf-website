@@ -128,6 +128,11 @@ interface AuditPhotoRecord {
   captured_at: string;
 }
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
 const esc = (value: unknown): string =>
   String(value ?? '').replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string)
@@ -332,7 +337,6 @@ export default function ClientsPage() {
       setClientAttendances((attendanceRes.data as MonthlyAttendanceRecord[]) || []);
       setClientAuditPhotos((auditPhotosRes.data as AuditPhotoRecord[]) || []);
 
-      // Auto-open first month folder if present
       setOpenMonthFolders({});
     } catch (err) {
       console.error('Failed to load client dossier', err);
@@ -341,13 +345,11 @@ export default function ClientsPage() {
     }
   };
 
-  // Printable Muster PDF Trigger
   const handlePrintMusterRoll = async (att: MonthlyAttendanceRecord) => {
     const printUrl = `/admin/attendance?unit=${encodeURIComponent(att.unit_name)}&month=${att.month}&year=${att.year}&autoPrint=true`;
     window.open(printUrl, '_blank');
   };
 
-  // 1-Click Executive "Site Audit Dossier" PDF Engine
   const handlePrintAuditDossierPdf = async () => {
     if (!selectedClient) return;
     setGeneratingAuditPdf(true);
@@ -381,11 +383,11 @@ export default function ClientsPage() {
           return `
             <div style="border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #ffffff; break-inside: avoid; page-break-inside: avoid; margin-bottom: 12px;">
              <div style="min-height: 210px; max-height: 230px; background: #0b1120; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; border-radius: 6px 6px 0 0;">
-  <img
-    src="${photo.photo_url}"
-    alt="${esc(photo.tag_label)}"
-    style="max-width: 100%; max-height: 225px; width: auto; height: auto; object-fit: contain; display: block; margin: auto;"
-  />
+                <img
+                  src="${photo.photo_url}"
+                  alt="${esc(photo.tag_label)}"
+                  style="max-width: 100%; max-height: 225px; width: auto; height: auto; object-fit: contain; display: block; margin: auto;"
+                />
                 <div style="position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,0.75); color: #ffffff; font-size: 8.5px; font-weight: bold; padding: 2px 6px; border-radius: 4px; font-family: monospace;">
                   ${esc(photo.premise_type)}
                 </div>
@@ -582,17 +584,19 @@ export default function ClientsPage() {
         </html>
       `;
 
-      const frame = document.createElement('iframe');
-      frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
-      frame.onload = () => {
+      // Use a visible pop-up window to avoid Windows 11 SmartScreen iframe block
+      const printWin = window.open('', '_blank', 'width=950,height=800,menubar=no,toolbar=no,status=no,titlebar=no');
+      if (printWin) {
+        printWin.document.open();
+        printWin.document.write(dossierHtml);
+        printWin.document.close();
+        printWin.focus();
         setTimeout(() => {
-          frame.contentWindow?.focus();
-          frame.contentWindow?.print();
-          setTimeout(() => frame.remove(), 2500);
-        }, 350);
-      };
-      frame.srcdoc = dossierHtml;
-      document.body.appendChild(frame);
+          printWin.print();
+        }, 400);
+      } else {
+        alert('Pop-up was blocked. Please allow pop-ups for this application to print the audit dossier.');
+      }
     } catch (err: any) {
       console.error('Audit PDF error:', err);
       alert(`Could not generate audit dossier: ${err.message || 'Error creating document'}`);
@@ -666,11 +670,9 @@ export default function ClientsPage() {
     }
   };
 
-  // Direct Downloader: Handles PDFs, Images and skips raw JSON dumps
   const handleDownloadVaultFile = async (doc: ClientVaultFile) => {
     setDownloadingDocId(doc.id);
     try {
-      // If someone clicks on an attendance muster file inside documents, trigger printable muster
       if (doc.doc_category === 'ATTENDANCE_MUSTER' || doc.file_name?.endsWith('.json')) {
         const matchingAtt = clientAttendances.find((a) => doc.doc_title.includes(a.month));
         if (matchingAtt) {
@@ -786,13 +788,11 @@ export default function ClientsPage() {
     }
   };
 
-  // Group Bills and Attendance into structured Monthly Folders
   const monthlyFoldersData = useMemo(() => {
     const map = new Map<string, { monthKey: string; bills: ClientBill[]; attendances: MonthlyAttendanceRecord[] }>();
 
     const normalizeMonth = (val: string) => {
       if (!val) return 'CURRENT';
-      // Match 2026-10 or OCT-2026 format cleanly
       return val.trim().toUpperCase();
     };
 
@@ -811,7 +811,6 @@ export default function ClientsPage() {
     return Array.from(map.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
   }, [clientBills, clientAttendances]);
 
-  // Filter out ATTENDANCE_MUSTER JSON files from "Work Orders & Contracts" to eliminate duplication
   const filteredClientVaultFiles = useMemo(() => {
     return clientFiles.filter((f) => f.doc_category !== 'ATTENDANCE_MUSTER' && !f.file_name.endsWith('.json'));
   }, [clientFiles]);
@@ -868,10 +867,9 @@ export default function ClientsPage() {
           <button
             type="button"
             onClick={() => setDirectoryView('CLIENTS')}
-            className={`flex-1 md:flex-none px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition flex items-center justify-center gap-2 cursor-pointer ${directoryView === 'CLIENTS'
-              ? 'bg-white text-slate-950 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
-              }`}
+            className={`flex-1 md:flex-none px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition flex items-center justify-center gap-2 cursor-pointer ${
+              directoryView === 'CLIENTS' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
           >
             <ShieldCheck size={14} className={directoryView === 'CLIENTS' ? 'text-red-700' : 'text-slate-400'} />
             <span>Approved Clients ({masterClients.length})</span>
@@ -880,10 +878,9 @@ export default function ClientsPage() {
           <button
             type="button"
             onClick={() => setDirectoryView('VISITS')}
-            className={`flex-1 md:flex-none px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition flex items-center justify-center gap-2 cursor-pointer ${directoryView === 'VISITS'
-              ? 'bg-white text-slate-950 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
-              }`}
+            className={`flex-1 md:flex-none px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition flex items-center justify-center gap-2 cursor-pointer ${
+              directoryView === 'VISITS' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
           >
             <MapPin size={14} className={directoryView === 'VISITS' ? 'text-amber-600' : 'text-slate-400'} />
             <span>Field Visits ({fieldVisitsList.length})</span>
@@ -912,10 +909,9 @@ export default function ClientsPage() {
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition shrink-0 cursor-pointer ${statusFilter === st
-                ? 'bg-slate-900 text-white'
-                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                }`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition shrink-0 cursor-pointer ${
+                statusFilter === st ? 'bg-slate-900 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+              }`}
             >
               {st}
             </button>
@@ -941,8 +937,8 @@ export default function ClientsPage() {
             {searchQuery
               ? 'No match found for your search query.'
               : directoryView === 'CLIENTS'
-                ? 'Click "+ New Client Dossier" or promote an inspection visit to onboard your first client.'
-                : 'All logged visits have already been approved or no field logs exist.'}
+              ? 'Click "+ New Client Dossier" or promote an inspection visit to onboard your first client.'
+              : 'All logged visits have already been approved or no field logs exist.'}
           </p>
         </div>
       ) : (
@@ -956,10 +952,9 @@ export default function ClientsPage() {
               <div className="bg-slate-50/80 px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-2 min-w-0">
                   <div
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${directoryView === 'CLIENTS'
-                      ? 'bg-red-100 text-red-800'
-                      : 'bg-amber-100 text-amber-800'
-                      }`}
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      directoryView === 'CLIENTS' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
+                    }`}
                   >
                     <Folder className={`h-4 w-4 ${directoryView === 'CLIENTS' ? 'fill-red-200 text-red-700' : 'fill-amber-200 text-amber-700'}`} />
                   </div>
@@ -980,12 +975,13 @@ export default function ClientsPage() {
                   </button>
                 ) : (
                   <span
-                    className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border shrink-0 ${item.status === 'ACTIVE'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : item.status === 'INACTIVE'
+                    className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border shrink-0 ${
+                      item.status === 'ACTIVE'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : item.status === 'INACTIVE'
                         ? 'bg-amber-50 text-amber-800 border-amber-200'
                         : 'bg-slate-100 text-slate-500 border-slate-200'
-                      }`}
+                    }`}
                   >
                     {item.status}
                   </span>
@@ -1031,7 +1027,7 @@ export default function ClientsPage() {
         </div>
       )}
 
-      {/* Redesigned 2-Column Master-Detail Client Vault Drawer */}
+      {/* 2-Column Master-Detail Client Vault Drawer */}
       {selectedClient && (
         <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs flex justify-end z-50">
           <div className="w-full max-w-5xl bg-white h-full shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-200">
@@ -1054,7 +1050,7 @@ export default function ClientsPage() {
                 </button>
               </div>
 
-              {/* Action Buttons */}
+              {/* Action Buttons with Pre-filled Issue Bill */}
               <div className="bg-[#FAF9F5] px-5 py-2.5 flex items-center justify-between gap-3 flex-wrap">
                 <button
                   onClick={() => handleOpenEdit(selectedClient)}
@@ -1082,8 +1078,9 @@ export default function ClientsPage() {
                     <span>New Muster</span>
                   </Link>
 
+                  {/* Pre-fill Client into Billing */}
                   <Link
-                    href="/admin/billing"
+                    href={`/admin/billing?clientId=${encodeURIComponent(selectedClient.id)}&clientName=${encodeURIComponent(selectedClient.company_name)}`}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer shadow-2xs"
                   >
                     <Receipt size={13} />
@@ -1095,7 +1092,7 @@ export default function ClientsPage() {
 
             {/* Main Two-Column Body */}
             <div className="flex-1 flex overflow-hidden">
-              {/* Left Vertical Category Navigation (Clearer Names) */}
+              {/* Left Vertical Navigation */}
               <div className="w-64 shrink-0 bg-slate-50 border-r border-slate-200 p-3 space-y-1 overflow-y-auto">
                 <div className="px-3 py-2 text-[10px] font-black uppercase text-slate-400 tracking-wider">
                   Dossier Sections
@@ -1104,10 +1101,11 @@ export default function ClientsPage() {
                 <button
                   type="button"
                   onClick={() => setActiveFolderTab('BILLS')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${activeFolderTab === 'BILLS'
-                    ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    activeFolderTab === 'BILLS'
+                      ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Folder size={15} className={activeFolderTab === 'BILLS' ? 'text-red-700' : 'text-slate-400'} />
@@ -1121,10 +1119,11 @@ export default function ClientsPage() {
                 <button
                   type="button"
                   onClick={() => setActiveFolderTab('AUDIT_PHOTOS')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${activeFolderTab === 'AUDIT_PHOTOS'
-                    ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    activeFolderTab === 'AUDIT_PHOTOS'
+                      ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Camera size={15} className={activeFolderTab === 'AUDIT_PHOTOS' ? 'text-red-700' : 'text-slate-400'} />
@@ -1138,10 +1137,11 @@ export default function ClientsPage() {
                 <button
                   type="button"
                   onClick={() => setActiveFolderTab('FILES')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${activeFolderTab === 'FILES'
-                    ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    activeFolderTab === 'FILES'
+                      ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Paperclip size={15} className={activeFolderTab === 'FILES' ? 'text-red-700' : 'text-slate-400'} />
@@ -1155,10 +1155,11 @@ export default function ClientsPage() {
                 <button
                   type="button"
                   onClick={() => setActiveFolderTab('PROPOSALS')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${activeFolderTab === 'PROPOSALS'
-                    ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    activeFolderTab === 'PROPOSALS'
+                      ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <FileText size={15} className={activeFolderTab === 'PROPOSALS' ? 'text-red-700' : 'text-slate-400'} />
@@ -1172,10 +1173,11 @@ export default function ClientsPage() {
                 <button
                   type="button"
                   onClick={() => setActiveFolderTab('SURVEYS')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${activeFolderTab === 'SURVEYS'
-                    ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    activeFolderTab === 'SURVEYS'
+                      ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <FileCheck2 size={15} className={activeFolderTab === 'SURVEYS' ? 'text-red-700' : 'text-slate-400'} />
@@ -1189,10 +1191,11 @@ export default function ClientsPage() {
                 <button
                   type="button"
                   onClick={() => setActiveFolderTab('STATUTORY')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${activeFolderTab === 'STATUTORY'
-                    ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    activeFolderTab === 'STATUTORY'
+                      ? 'bg-white text-red-700 shadow-xs border border-slate-200/80'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <ShieldCheck size={15} className={activeFolderTab === 'STATUTORY' ? 'text-red-700' : 'text-slate-400'} />
@@ -1270,10 +1273,10 @@ export default function ClientsPage() {
                                     </div>
                                   </div>
 
-                                  {/* Folder Body: Split into Invoices vs Duty Musters */}
+                                  {/* Folder Body */}
                                   {isOpen && (
                                     <div className="p-4 border-t border-slate-100 bg-white space-y-4 animate-in fade-in duration-150">
-                                      {/* Tax Invoices Section */}
+                                      {/* Tax Invoices Section with Direct View/Edit */}
                                       <div className="space-y-2">
                                         <span className="text-[10px] font-mono font-bold text-slate-500 uppercase tracking-wider block">
                                           1. Tax Invoices &amp; Bills
@@ -1284,7 +1287,7 @@ export default function ClientsPage() {
                                           folder.bills.map((b) => (
                                             <div
                                               key={b.id}
-                                              className="p-3 border border-slate-200 rounded-xl flex items-center justify-between text-xs bg-[#FAF9F5]"
+                                              className="p-3 border border-slate-200 rounded-xl flex items-center justify-between text-xs bg-[#FAF9F5] hover:border-slate-300 transition"
                                             >
                                               <div className="flex items-center gap-2.5">
                                                 <Receipt size={16} className="text-red-700 shrink-0" />
@@ -1295,17 +1298,23 @@ export default function ClientsPage() {
                                                   </span>
                                                 </div>
                                               </div>
-                                              <div className="text-right">
+                                              <div className="flex items-center gap-3">
                                                 <span className="font-bold text-slate-900 block font-mono">
                                                   ₹{b.grand_total.toLocaleString('en-IN')}
                                                 </span>
+                                                <Link
+                                                  href={`/admin/billing?clientId=${encodeURIComponent(selectedClient.id)}`}
+                                                  className="text-[10.5px] font-bold text-red-700 hover:underline inline-flex items-center gap-0.5"
+                                                >
+                                                  <span>Open In Ledger &rarr;</span>
+                                                </Link>
                                               </div>
                                             </div>
                                           ))
                                         )}
                                       </div>
 
-                                      {/* Duty Musters Section with Direct PDF Action */}
+                                      {/* Duty Musters with Direct PDF Action & 1-Click Bill Generator */}
                                       <div className="space-y-2 pt-2 border-t border-slate-100">
                                         <span className="text-[10px] font-mono font-bold text-slate-500 uppercase tracking-wider block">
                                           2. Verified Guard Attendance &amp; OT Muster Roll
@@ -1313,37 +1322,51 @@ export default function ClientsPage() {
                                         {folder.attendances.length === 0 ? (
                                           <p className="text-[11px] text-slate-400 italic">No attendance sheets saved for this month.</p>
                                         ) : (
-                                          folder.attendances.map((att) => (
-                                            <div
-                                              key={att.id}
-                                              className="p-3 border border-slate-200 rounded-xl flex items-center justify-between text-xs bg-white hover:border-slate-300 transition"
-                                            >
-                                              <div className="flex items-center gap-2.5 min-w-0">
-                                                <ClipboardList size={16} className="text-amber-700 shrink-0" />
-                                                <div className="min-w-0">
-                                                  <span className="font-bold text-slate-900 block truncate">
-                                                    {att.unit_name} ({att.shift_hours}h Shift)
-                                                  </span>
-                                                  <span className="text-[10px] text-slate-500 font-mono">
-                                                    Total Duties: <strong>{att.total_duties}</strong> &bull; Total OT: <strong>{att.total_ot_hours} hrs</strong>
-                                                  </span>
+                                          folder.attendances.map((att) => {
+                                            const monthNum = String(MONTH_NAMES.indexOf(att.month) + 1).padStart(2, '0');
+                                            const billMonthStr = `${att.year}-${monthNum}`;
+
+                                            return (
+                                              <div
+                                                key={att.id}
+                                                className="p-3 border border-slate-200 rounded-xl flex items-center justify-between text-xs bg-white hover:border-slate-300 transition"
+                                              >
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                  <ClipboardList size={16} className="text-amber-700 shrink-0" />
+                                                  <div className="min-w-0">
+                                                    <span className="font-bold text-slate-900 block truncate">
+                                                      {att.unit_name} ({att.shift_hours}h Shift)
+                                                    </span>
+                                                    <span className="text-[10px] text-slate-500 font-mono">
+                                                      Total Duties: <strong>{att.total_duties}</strong> &bull; Total OT: <strong>{att.total_ot_hours} hrs</strong>
+                                                    </span>
+                                                  </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-2 shrink-0">
+                                                  {/* Direct 1-Click Create Bill from this Muster */}
+                                                  <Link
+                                                    href={`/admin/billing?clientId=${encodeURIComponent(selectedClient.id)}&clientName=${encodeURIComponent(selectedClient.company_name)}&month=${billMonthStr}&duties=${att.total_duties}&ot=${att.total_ot_hours}&guardsCount=${att.guards_data?.length || 1}&shift=${att.shift_hours || 12}`}
+                                                    className="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                                                    title="Generate Tax Invoice directly from this muster"
+                                                  >
+                                                    <Receipt size={12} className="text-amber-300" />
+                                                    <span>Generate Bill</span>
+                                                  </Link>
+
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handlePrintMusterRoll(att)}
+                                                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                                                    title="Open Printable Attendance Sheet (PDF)"
+                                                  >
+                                                    <Printer size={12} className="text-amber-300" />
+                                                    <span>Print / PDF</span>
+                                                  </button>
                                                 </div>
                                               </div>
-
-                                              {/* Action: Print or View directly without downloading JSON */}
-                                              <div className="flex items-center gap-2 shrink-0">
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handlePrintMusterRoll(att)}
-                                                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
-                                                  title="Open Printable Attendance Sheet (PDF)"
-                                                >
-                                                  <Printer size={12} className="text-amber-300" />
-                                                  <span>Print / Save PDF</span>
-                                                </button>
-                                              </div>
-                                            </div>
-                                          ))
+                                            );
+                                          })
                                         )}
                                       </div>
                                     </div>
@@ -1435,7 +1458,7 @@ export default function ClientsPage() {
                       </div>
                     )}
 
-                    {/* TAB 3: WORK ORDERS & CONTRACTS (NO DUPLICATE JSON FILES) */}
+                    {/* TAB 3: WORK ORDERS & CONTRACTS */}
                     {activeFolderTab === 'FILES' && (
                       <div className="space-y-4 animate-in fade-in duration-150">
                         <div className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-slate-800 pb-2 border-b border-slate-100">

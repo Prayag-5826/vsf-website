@@ -20,7 +20,9 @@ import {
   Percent,
   IndianRupee,
   UploadCloud,
-  ArrowLeft
+  ArrowLeft,
+  Landmark,
+  QrCode
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabaseBrowser';
 
@@ -34,6 +36,13 @@ interface SettingsState {
   directorName: string;
   logo: string;
   sealImage: string;
+
+  bankHolderName: string;
+  bankAccountNo: string;
+  bankName: string;
+  bankIfsc: string;
+  bankBranch: string;
+  bankUpi: string;
 
   labourRegNo: string;
   epfCode: string;
@@ -78,6 +87,13 @@ const DEFAULT_SETTINGS: SettingsState = {
   directorName: 'Anil Dhariwal',
   logo: '/assets/img/logo/logo.png',
   sealImage: '',
+
+  bankHolderName: 'Anil Dhariwal',
+  bankAccountNo: '5975863337',
+  bankName: 'Central Bank of India',
+  bankIfsc: 'CBIN0285159',
+  bankBranch: 'Rau, Indore',
+  bankUpi: '9826259020@centralbank',
 
   labourRegNo: 'INDO220426SE009839',
   epfCode: 'MPIND1462732000 / 18000232770',
@@ -143,6 +159,13 @@ export default function AdminSettingsPage() {
           directorName: data.director_name ?? DEFAULT_SETTINGS.directorName,
           logo: data.logo ?? DEFAULT_SETTINGS.logo,
           sealImage: data.seal_image ?? DEFAULT_SETTINGS.sealImage,
+
+          bankHolderName: data.bank_holder_name ?? DEFAULT_SETTINGS.bankHolderName,
+          bankAccountNo: data.bank_account_no ?? DEFAULT_SETTINGS.bankAccountNo,
+          bankName: data.bank_name ?? DEFAULT_SETTINGS.bankName,
+          bankIfsc: data.bank_ifsc ?? DEFAULT_SETTINGS.bankIfsc,
+          bankBranch: data.bank_branch ?? DEFAULT_SETTINGS.bankBranch,
+          bankUpi: data.bank_upi ?? DEFAULT_SETTINGS.bankUpi,
 
           labourRegNo: data.labour_reg_no ?? DEFAULT_SETTINGS.labourRegNo,
           epfCode: data.epf_code ?? DEFAULT_SETTINGS.epfCode,
@@ -246,6 +269,13 @@ export default function AdminSettingsPage() {
       logo: formData.logo,
       seal_image: formData.sealImage,
 
+      bank_holder_name: formData.bankHolderName.trim(),
+      bank_account_no: formData.bankAccountNo.trim(),
+      bank_name: formData.bankName.trim(),
+      bank_ifsc: formData.bankIfsc.trim().toUpperCase(),
+      bank_branch: formData.bankBranch.trim(),
+      bank_upi: formData.bankUpi.trim(),
+
       labour_reg_no: formData.labourRegNo.trim().toUpperCase(),
       epf_code: formData.epfCode.trim().toUpperCase(),
       esic_reg_no: formData.esicRegNo.trim().toUpperCase(),
@@ -287,7 +317,7 @@ export default function AdminSettingsPage() {
 
       if (error) throw error;
 
-      setStatusMessage({ text: 'Master configurations & statutory wage rates committed to database.', type: 'success' });
+      setStatusMessage({ text: 'Master configurations, bank account, & statutory wage rates committed to database.', type: 'success' });
     } catch (err: any) {
       console.error('Settings database save failure:', err);
       setStatusMessage({ text: `Database commit failed: ${err.message}`, type: 'error' });
@@ -295,6 +325,13 @@ export default function AdminSettingsPage() {
       setIsSaving(false);
     }
   };
+
+  const sampleQrPreview = useMemo(() => {
+    const upi = formData.bankUpi.trim();
+    if (!upi) return '';
+    const uri = `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(formData.companyName)}&cu=INR`;
+    return `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=${encodeURIComponent(uri)}`;
+  }, [formData.bankUpi, formData.companyName]);
 
   if (isLoading) {
     return (
@@ -331,7 +368,7 @@ export default function AdminSettingsPage() {
             System &amp; Statutory Setup
           </h1>
           <p className="text-slate-500 font-medium text-xs mt-0.5">
-            Configure Madhya Pradesh PSARA minimum wages, flat baseline rates, storage bucket branding, and legal accreditations.
+            Configure organization identity, statutory registrations, company bank &amp; UPI QR details, and M.P. PSARA wage rates.
           </p>
         </div>
 
@@ -365,7 +402,7 @@ export default function AdminSettingsPage() {
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Brand Assets & Formulas (4 Cols) */}
+          {/* Left Column: Brand Assets, QR Preview & Formulas (4 Cols) */}
           <div className="lg:col-span-4 space-y-6">
             {/* Cloud Logo Card */}
             <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs text-center space-y-4">
@@ -460,6 +497,29 @@ export default function AdminSettingsPage() {
 
               <p className="text-[9.5px] text-slate-400 font-mono break-all px-2">
                 {formData.sealImage ? 'Cloud Synced' : 'No seal uploaded yet'}
+              </p>
+            </div>
+
+            {/* Live Invoice UPI QR Preview */}
+            <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs text-center space-y-3">
+              <div className="border-b border-slate-100 pb-3 flex items-center justify-center gap-1.5">
+                <QrCode size={15} className="text-red-700" />
+                <label className="text-[10.5px] font-mono font-bold text-slate-700 uppercase tracking-wider">
+                  Live Invoice UPI QR Preview
+                </label>
+              </div>
+              <div className="w-32 h-32 mx-auto bg-[#FBFBF9] border border-slate-200 rounded-2xl p-2 flex items-center justify-center">
+                {sampleQrPreview ? (
+                  <img src={sampleQrPreview} alt="UPI QR Preview" className="w-full h-full object-contain" />
+                ) : (
+                  <span className="text-[10px] font-mono text-slate-400">Enter UPI ID</span>
+                )}
+              </div>
+              <p className="text-[10px] font-mono font-bold text-slate-700 break-all">
+                {formData.bankUpi || 'No UPI Configured'}
+              </p>
+              <p className="text-[9.5px] text-slate-400">
+                Invoices auto-embed the exact bill amount into this QR code.
               </p>
             </div>
 
@@ -566,212 +626,9 @@ export default function AdminSettingsPage() {
             </div>
           </div>
 
-          {/* Right Column: Wage Matrix, Flat Rates & Operational Identity (8 Cols) */}
+          {/* Right Column (Priority Order): 1. Identity -> 2. Statutory Reg -> 3. Bank/UPI -> 4. Min Wages -> 5. Flat Rates */}
           <div className="lg:col-span-8 space-y-6">
-            {/* 1. M.P. PSARA Master Minimum Wage Benchmark */}
-            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center space-x-2 text-red-700">
-                  <Scale size={18} />
-                  <div>
-                    <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                      M.P. PSARA Master Minimum Wage Benchmark (26 Days Basis)
-                    </h3>
-                    <p className="text-[9.5px] text-slate-400 font-medium">
-                      Stored centrally in database; directly powers quotation calculations
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[9px] font-mono font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full uppercase">
-                  Labour Dept M.P.
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Security Guard */}
-                <div className="p-3.5 bg-[#FBFBF9] border border-slate-200/90 rounded-2xl space-y-2">
-                  <span className="text-xs font-black uppercase text-slate-900 block">Security Guard</span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
-                        12-Hour Basic (₹)
-                      </label>
-                      <input
-                        type="number"
-                        value={formData.guardBasic12}
-                        onChange={(e) => setFormData((p) => ({ ...p, guardBasic12: Number(e.target.value) }))}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
-                        08-Hour Basic (₹)
-                      </label>
-                      <input
-                        type="number"
-                        value={formData.guardBasic8}
-                        onChange={(e) => setFormData((p) => ({ ...p, guardBasic8: Number(e.target.value) }))}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Supervisor */}
-                <div className="p-3.5 bg-[#FBFBF9] border border-slate-200/90 rounded-2xl space-y-2">
-                  <span className="text-xs font-black uppercase text-slate-900 block">Security Field Supervisor</span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
-                        12-Hour Basic (₹)
-                      </label>
-                      <input
-                        type="number"
-                        value={formData.supervisorBasic12}
-                        onChange={(e) => setFormData((p) => ({ ...p, supervisorBasic12: Number(e.target.value) }))}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
-                        08-Hour Basic (₹)
-                      </label>
-                      <input
-                        type="number"
-                        value={formData.supervisorBasic8}
-                        onChange={(e) => setFormData((p) => ({ ...p, supervisorBasic8: Number(e.target.value) }))}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Gunman */}
-                <div className="p-3.5 bg-[#FBFBF9] border border-slate-200/90 rounded-2xl space-y-2">
-                  <span className="text-xs font-black uppercase text-slate-900 block">Armed Gunman (12 Bore / .32)</span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
-                        12-Hour Basic (₹)
-                      </label>
-                      <input
-                        type="number"
-                        value={formData.gunmanBasic12}
-                        onChange={(e) => setFormData((p) => ({ ...p, gunmanBasic12: Number(e.target.value) }))}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
-                        08-Hour Basic (₹)
-                      </label>
-                      <input
-                        type="number"
-                        value={formData.gunmanBasic8}
-                        onChange={(e) => setFormData((p) => ({ ...p, gunmanBasic8: Number(e.target.value) }))}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Housekeeping */}
-                <div className="p-3.5 bg-[#FBFBF9] border border-slate-200/90 rounded-2xl space-y-2">
-                  <span className="text-xs font-black uppercase text-slate-900 block">Housekeeping &amp; Sanitation</span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
-                        12-Hour Basic (₹)
-                      </label>
-                      <input
-                        type="number"
-                        value={formData.housekeepingBasic12}
-                        onChange={(e) => setFormData((p) => ({ ...p, housekeepingBasic12: Number(e.target.value) }))}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
-                        08-Hour Basic (₹)
-                      </label>
-                      <input
-                        type="number"
-                        value={formData.housekeepingBasic8}
-                        onChange={(e) => setFormData((p) => ({ ...p, housekeepingBasic8: Number(e.target.value) }))}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Commercial Flat Rates Baseline */}
-            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-5">
-              <div className="flex items-center space-x-2 text-amber-800 border-b border-slate-100 pb-3">
-                <IndianRupee size={18} />
-                <div>
-                  <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                    Commercial Flat Rate Standards (Per Head / Monthly)
-                  </h3>
-                  <p className="text-[9.5px] text-slate-400 font-medium">
-                    Pre-fills the Flat Rate mode inside Create Quotation
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="text-[9.5px] font-mono font-bold text-slate-600 uppercase block mb-1">
-                    Guard 12-Hr (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={formData.flatGuard12}
-                    onChange={(e) => setFormData((p) => ({ ...p, flatGuard12: Number(e.target.value) }))}
-                    className="w-full p-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[9.5px] font-mono font-bold text-slate-600 uppercase block mb-1">
-                    Guard 8-Hr (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={formData.flatGuard8}
-                    onChange={(e) => setFormData((p) => ({ ...p, flatGuard8: Number(e.target.value) }))}
-                    className="w-full p-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[9.5px] font-mono font-bold text-slate-600 uppercase block mb-1">
-                    Supervisor 12-Hr (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={formData.flatSupervisor12}
-                    onChange={(e) => setFormData((p) => ({ ...p, flatSupervisor12: Number(e.target.value) }))}
-                    className="w-full p-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[9.5px] font-mono font-bold text-slate-600 uppercase block mb-1">
-                    Gunman 12-Hr (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={formData.flatGunman12}
-                    onChange={(e) => setFormData((p) => ({ ...p, flatGunman12: Number(e.target.value) }))}
-                    className="w-full p-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Core Agency Operational Identity */}
+            {/* 1. Core Agency Operational Identity */}
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-5">
               <div className="flex items-center space-x-2 text-red-700 border-b border-slate-100 pb-3">
                 <Building2 size={18} />
@@ -848,7 +705,7 @@ export default function AdminSettingsPage() {
               </div>
             </div>
 
-            {/* 4. Statutory Registrations & License Dossier */}
+            {/* 2. Statutory Registrations & License Dossier */}
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-5">
               <div className="flex items-center space-x-2 text-amber-800 border-b border-slate-100 pb-3">
                 <FileCheck2 size={18} />
@@ -955,6 +812,299 @@ export default function AdminSettingsPage() {
                       placeholder="ANIL DHARIWAL"
                     />
                   </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Company Bank Account & UPI QR Details */}
+            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center space-x-2 text-red-700">
+                  <Landmark size={18} />
+                  <div>
+                    <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                      Company Bank Account &amp; UPI QR Details
+                    </h3>
+                    <p className="text-[9.5px] text-slate-400 font-medium">
+                      Printed on all client invoices and used to auto-generate exact-amount Scan &amp; Pay QR codes
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[9px] font-mono font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full uppercase">
+                  Live on Invoices
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    Account Holder Name
+                  </label>
+                  <input
+                    value={formData.bankHolderName}
+                    onChange={(e) => setFormData((p) => ({ ...p, bankHolderName: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-red-700"
+                    placeholder="Anil Dhariwal"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    Bank Account Number
+                  </label>
+                  <input
+                    value={formData.bankAccountNo}
+                    onChange={(e) => setFormData((p) => ({ ...p, bankAccountNo: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:border-red-700"
+                    placeholder="5975863337"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    Bank Name
+                  </label>
+                  <input
+                    value={formData.bankName}
+                    onChange={(e) => setFormData((p) => ({ ...p, bankName: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-red-700"
+                    placeholder="Central Bank of India"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    IFSC Code
+                  </label>
+                  <input
+                    value={formData.bankIfsc}
+                    onChange={(e) => setFormData((p) => ({ ...p, bankIfsc: e.target.value.toUpperCase() }))}
+                    className="w-full px-3.5 py-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:border-red-700 uppercase"
+                    placeholder="CBIN0285159"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    Bank Branch
+                  </label>
+                  <input
+                    value={formData.bankBranch}
+                    onChange={(e) => setFormData((p) => ({ ...p, bankBranch: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-red-700"
+                    placeholder="Rau, Indore"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    UPI ID (For Dynamic Amount QR Code)
+                  </label>
+                  <input
+                    value={formData.bankUpi}
+                    onChange={(e) => setFormData((p) => ({ ...p, bankUpi: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl text-xs font-mono font-bold text-red-800 outline-none focus:border-red-700"
+                    placeholder="9826259020@centralbank"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 4. M.P. PSARA Master Minimum Wage Benchmark */}
+            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center space-x-2 text-red-700">
+                  <Scale size={18} />
+                  <div>
+                    <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                      M.P. PSARA Master Minimum Wage Benchmark (26 Days Basis)
+                    </h3>
+                    <p className="text-[9.5px] text-slate-400 font-medium">
+                      Stored centrally in database; directly powers quotation calculations
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[9px] font-mono font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full uppercase">
+                  Labour Dept M.P.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-3.5 bg-[#FBFBF9] border border-slate-200/90 rounded-2xl space-y-2">
+                  <span className="text-xs font-black uppercase text-slate-900 block">Security Guard</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
+                        12-Hour Basic (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.guardBasic12}
+                        onChange={(e) => setFormData((p) => ({ ...p, guardBasic12: Number(e.target.value) }))}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
+                        08-Hour Basic (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.guardBasic8}
+                        onChange={(e) => setFormData((p) => ({ ...p, guardBasic8: Number(e.target.value) }))}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 bg-[#FBFBF9] border border-slate-200/90 rounded-2xl space-y-2">
+                  <span className="text-xs font-black uppercase text-slate-900 block">Security Field Supervisor</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
+                        12-Hour Basic (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.supervisorBasic12}
+                        onChange={(e) => setFormData((p) => ({ ...p, supervisorBasic12: Number(e.target.value) }))}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
+                        08-Hour Basic (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.supervisorBasic8}
+                        onChange={(e) => setFormData((p) => ({ ...p, supervisorBasic8: Number(e.target.value) }))}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 bg-[#FBFBF9] border border-slate-200/90 rounded-2xl space-y-2">
+                  <span className="text-xs font-black uppercase text-slate-900 block">Armed Gunman (12 Bore / .32)</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
+                        12-Hour Basic (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.gunmanBasic12}
+                        onChange={(e) => setFormData((p) => ({ ...p, gunmanBasic12: Number(e.target.value) }))}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
+                        08-Hour Basic (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.gunmanBasic8}
+                        onChange={(e) => setFormData((p) => ({ ...p, gunmanBasic8: Number(e.target.value) }))}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 bg-[#FBFBF9] border border-slate-200/90 rounded-2xl space-y-2">
+                  <span className="text-xs font-black uppercase text-slate-900 block">Housekeeping &amp; Sanitation</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
+                        12-Hour Basic (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.housekeepingBasic12}
+                        onChange={(e) => setFormData((p) => ({ ...p, housekeepingBasic12: Number(e.target.value) }))}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[9px] font-mono font-bold text-slate-500 uppercase block mb-1">
+                        08-Hour Basic (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={formData.housekeepingBasic8}
+                        onChange={(e) => setFormData((p) => ({ ...p, housekeepingBasic8: Number(e.target.value) }))}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 5. Commercial Flat Rates Baseline */}
+            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-5">
+              <div className="flex items-center space-x-2 text-amber-800 border-b border-slate-100 pb-3">
+                <IndianRupee size={18} />
+                <div>
+                  <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                    Commercial Flat Rate Standards (Per Head / Monthly)
+                  </h3>
+                  <p className="text-[9.5px] text-slate-400 font-medium">
+                    Pre-fills the Flat Rate mode inside Create Quotation
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="text-[9.5px] font-mono font-bold text-slate-600 uppercase block mb-1">
+                    Guard 12-Hr (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={formData.flatGuard12}
+                    onChange={(e) => setFormData((p) => ({ ...p, flatGuard12: Number(e.target.value) }))}
+                    className="w-full p-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[9.5px] font-mono font-bold text-slate-600 uppercase block mb-1">
+                    Guard 8-Hr (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={formData.flatGuard8}
+                    onChange={(e) => setFormData((p) => ({ ...p, flatGuard8: Number(e.target.value) }))}
+                    className="w-full p-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[9.5px] font-mono font-bold text-slate-600 uppercase block mb-1">
+                    Supervisor 12-Hr (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={formData.flatSupervisor12}
+                    onChange={(e) => setFormData((p) => ({ ...p, flatSupervisor12: Number(e.target.value) }))}
+                    className="w-full p-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[9.5px] font-mono font-bold text-slate-600 uppercase block mb-1">
+                    Gunman 12-Hr (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={formData.flatGunman12}
+                    onChange={(e) => setFormData((p) => ({ ...p, flatGunman12: Number(e.target.value) }))}
+                    className="w-full p-2.5 bg-[#FBFBF9] border border-slate-200 rounded-xl font-mono font-bold text-xs outline-none focus:border-red-700"
+                  />
                 </div>
               </div>
             </div>

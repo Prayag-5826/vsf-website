@@ -83,6 +83,7 @@ interface CustomRoleItem {
 }
 
 interface FlatSubOptions {
+  addReliever: boolean;
   addServiceCharge: boolean;
   addEpf: boolean;
   addEsic: boolean;
@@ -91,6 +92,65 @@ interface FlatSubOptions {
 
 const formatINR = (value: number): string =>
   `₹${(Number(value) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// Reliever (weekly-off) charge = Basic ÷ 26 × 4, stored as a percentage of Basic
+const WEEKLY_OFF_PERCENT = (4 / 26) * 100;
+const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+
+const computeReliever = (base: number, type: RelieverType, value: number): number => {
+  if (type === 'PERCENT') return round2((base * (Number(value) || 0)) / 100);
+  if (type === 'FIXED') return round2(Number(value) || 0);
+  return 0;
+};
+
+/** Reliever % to restore when an old proposal is re-opened for editing */
+const relieverPercentFrom = (stat: any): number => {
+  const basic = Number(stat?.basic) || 0;
+  const reliever = Number(stat?.reliever) || 0;
+  if (!basic || !reliever) return WEEKLY_OFF_PERCENT;
+  if (Math.abs(reliever - round2((basic / 26) * 4)) < 0.011) return WEEKLY_OFF_PERCENT;
+  return Number(((reliever / basic) * 100).toFixed(4));
+};
+
+/** Statutory PSARA model: Basic (+ overtime) + Reliever + EPF + ESIC + Uniform, then service charge */
+const buildComplianceStatutory = (
+  basic: number,
+  shift: ShiftType,
+  hasEpf: boolean,
+  hasEsic: boolean,
+  relType: RelieverType,
+  relVal: number,
+  uniform: number,
+  marginPct: number
+) => {
+  const epf = hasEpf ? round2(basic * 0.13) : 0;
+  const esic = hasEsic ? round2(basic * 0.0325) : 0;
+  const overtime = shift === '12_HOURS' ? round2(basic * 0.35) : 0;
+  const reliever = computeReliever(basic, relType, relVal);
+  const gross = round2(basic + overtime + reliever);
+  const subtotal = round2(gross + epf + esic + uniform);
+  const serviceCharge = round2((subtotal * marginPct) / 100);
+  return { basic, gross, overtime, reliever, epf, esic, uniform, subtotal, serviceCharge, grandTotal: round2(subtotal + serviceCharge) };
+};
+
+/** Flat model: Basic wages + ONLY the components ticked in the flat options */
+const buildFlatStatutory = (
+  base: number,
+  uniform: number,
+  opts: FlatSubOptions,
+  relType: RelieverType,
+  relVal: number,
+  marginPct: number
+) => {
+  const reliever = opts.addReliever ? computeReliever(base, relType, relVal) : 0;
+  const epf = opts.addEpf ? round2(base * 0.13) : 0;
+  const esic = opts.addEsic ? round2(base * 0.0325) : 0;
+  const kit = opts.addUniform ? uniform : 0;
+  const gross = round2(base + reliever);
+  const subtotal = round2(gross + epf + esic + kit);
+  const serviceCharge = opts.addServiceCharge ? round2((subtotal * marginPct) / 100) : 0;
+  return { basic: base, gross, overtime: 0, reliever, epf, esic, uniform: kit, subtotal, serviceCharge, grandTotal: round2(subtotal + serviceCharge) };
+};
 
 const normaliseIndianMobile = (raw: string): string => (raw || '').replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, '');
 const isValidIndianMobile = (raw: string): boolean => /^[6-9]\d{9}$/.test(normaliseIndianMobile(raw));
@@ -196,6 +256,7 @@ export default function QuotationsPage() {
 
   // Modular Flat Rate Sub-Options
   const [flatSubOptions, setFlatSubOptions] = useState<FlatSubOptions>({
+    addReliever: true,
     addServiceCharge: true,
     addEpf: false,
     addEsic: false,
@@ -237,9 +298,9 @@ export default function QuotationsPage() {
     relieverCustomValue: number;
     uniformAllowance: number;
   }>>({
-    GUARD: { count: 1, shift: '12_HOURS', customBasic: 13421, flatRate: 15000, relieverType: 'PERCENT', relieverCustomValue: 16.67, uniformAllowance: 250 },
-    SUPERVISOR: { count: 0, shift: '12_HOURS', customBasic: 14869, flatRate: 18000, relieverType: 'PERCENT', relieverCustomValue: 16.67, uniformAllowance: 250 },
-    GUNMAN: { count: 0, shift: '12_HOURS', customBasic: 16500, flatRate: 22000, relieverType: 'PERCENT', relieverCustomValue: 16.67, uniformAllowance: 250 },
+    GUARD: { count: 1, shift: '12_HOURS', customBasic: 13421, flatRate: 15000, relieverType: 'PERCENT', relieverCustomValue: WEEKLY_OFF_PERCENT, uniformAllowance: 250 },
+    SUPERVISOR: { count: 0, shift: '12_HOURS', customBasic: 14869, flatRate: 18000, relieverType: 'PERCENT', relieverCustomValue: WEEKLY_OFF_PERCENT, uniformAllowance: 250 },
+    GUNMAN: { count: 0, shift: '12_HOURS', customBasic: 16500, flatRate: 22000, relieverType: 'PERCENT', relieverCustomValue: WEEKLY_OFF_PERCENT, uniformAllowance: 250 },
     HOUSEKEEPING: { count: 0, shift: '8_HOURS', customBasic: 15000, flatRate: 12000, relieverType: 'NIL', relieverCustomValue: 0, uniformAllowance: 250 }
   });
 
@@ -438,22 +499,54 @@ export default function QuotationsPage() {
 
     const lines: any[] = [];
 
-    // Helper: Calculate per-head amount based on selected flat rate options
-    const computeFlatRate = (baseRate: number, uniform: number) => {
-      const epf = flatSubOptions.addEpf ? Math.round(baseRate * 0.13) : 0;
-      const esic = flatSubOptions.addEsic ? Math.round(baseRate * 0.0325) : 0;
-      const kit = flatSubOptions.addUniform ? uniform : 0;
-      const subtotal = baseRate + epf + esic + kit;
-      const margin = flatSubOptions.addServiceCharge ? Math.round((subtotal * serviceChargePercent) / 100) : 0;
-      return {
-        baseRate,
-        epf,
-        esic,
-        kit,
-        subtotal,
-        margin,
-        grandTotal: subtotal + margin
-      };
+    const pushLine = (p: {
+      id?: string;
+      role: string;
+      label: string;
+      count: number;
+      shift: ShiftType;
+      basic: number;
+      flatRate: number;
+      uniform: number;
+      hasEpf: boolean;
+      hasEsic: boolean;
+      relieverType: RelieverType;
+      relieverCustomValue: number;
+      extra?: Record<string, any>;
+    }) => {
+      const comp = buildComplianceStatutory(
+        p.basic, p.shift, p.hasEpf, p.hasEsic, p.relieverType, p.relieverCustomValue, p.uniform, serviceChargePercent
+      );
+      const flat = buildFlatStatutory(
+        p.flatRate, p.uniform, flatSubOptions, p.relieverType, p.relieverCustomValue, serviceChargePercent
+      );
+      const statutory = billingModel === 'COMPLIANCE' ? comp : flat;
+      const perHeadRate = statutory.grandTotal;
+
+      lines.push({
+        ...(p.id ? { id: p.id } : {}),
+        role: p.role,
+        label: p.label,
+        count: p.count,
+        shift: p.shift,
+        perHeadRate,
+        lineTotal: round2(perHeadRate * p.count),
+        statutory,
+        flatBreakup:
+          billingModel === 'FLAT'
+            ? {
+                baseRate: p.flatRate,
+                reliever: flat.reliever,
+                epf: flat.epf,
+                esic: flat.esic,
+                kit: flat.uniform,
+                subtotal: flat.subtotal,
+                margin: flat.serviceCharge,
+                grandTotal: flat.grandTotal
+              }
+            : undefined,
+        ...(p.extra || {})
+      });
     };
 
     // Standard preset positions
@@ -463,61 +556,18 @@ export default function QuotationsPage() {
 
       if (enabledPresets[role] && parsedCount > 0) {
         const meta = liveServiceMatrix[role];
-        const basicAmt = Number(cfg.customBasic) || (cfg.shift === '12_HOURS' ? meta.basic12 : meta.basic8);
-        const uniformAmt = Number(cfg.uniformAllowance || 250);
-
-        // 1. Compliance calculations
-        const epf = Math.round(basicAmt * 0.13);
-        const esic = Math.round(basicAmt * 0.0325);
-        const overtime = cfg.shift === '12_HOURS' ? Math.round(basicAmt * 0.35) : 0;
-        const reliever = cfg.relieverType === 'PERCENT'
-          ? Math.round(basicAmt * 0.1667)
-          : cfg.relieverType === 'FIXED'
-            ? Number(cfg.relieverCustomValue || 0)
-            : 0;
-
-        const compSubtotal = basicAmt + overtime + reliever + epf + esic + uniformAmt;
-        const compMargin = Math.round((compSubtotal * serviceChargePercent) / 100);
-        const compGrandTotal = compSubtotal + compMargin;
-
-        // 2. Flat Rate calculations
-        const flatCalc = computeFlatRate(cfg.flatRate, uniformAmt);
-
-        const statutory = billingModel === 'COMPLIANCE' ? {
-          basic: basicAmt,
-          gross: basicAmt + overtime + reliever,
-          overtime,
-          reliever,
-          epf,
-          esic,
-          uniform: uniformAmt,
-          subtotal: compSubtotal,
-          serviceCharge: compMargin,
-          grandTotal: compGrandTotal
-        } : {
-          basic: cfg.flatRate,
-          gross: cfg.flatRate,
-          overtime: 0,
-          reliever: 0,
-          epf: flatCalc.epf,
-          esic: flatCalc.esic,
-          uniform: flatCalc.kit,
-          subtotal: flatCalc.subtotal,
-          serviceCharge: flatCalc.margin,
-          grandTotal: flatCalc.grandTotal
-        };
-
-        const perHeadRate = billingModel === 'COMPLIANCE' ? compGrandTotal : flatCalc.grandTotal;
-
-        lines.push({
+        pushLine({
           role,
           label: meta.label,
           count: parsedCount,
           shift: cfg.shift,
-          perHeadRate,
-          lineTotal: perHeadRate * parsedCount,
-          statutory,
-          flatBreakup: billingModel === 'FLAT' ? flatCalc : undefined
+          basic: Number(cfg.customBasic) || (cfg.shift === '12_HOURS' ? meta.basic12 : meta.basic8),
+          flatRate: Number(cfg.flatRate) || 0,
+          uniform: Number(cfg.uniformAllowance || 250),
+          hasEpf: true,
+          hasEsic: true,
+          relieverType: cfg.relieverType,
+          relieverCustomValue: Number(cfg.relieverCustomValue) || 0
         });
       }
     });
@@ -526,66 +576,28 @@ export default function QuotationsPage() {
     customRoles.forEach((custom) => {
       const parsedCount = parseInt(String(custom.count || 0), 10) || 0;
       if (parsedCount > 0) {
-        const basicAmt = Number(custom.customBasic) || 15000;
-        const uniformAmt = Number(custom.uniformAllowance || 250);
-
-        const epf = custom.hasEpf ? Math.round(basicAmt * 0.13) : 0;
-        const esic = custom.hasEsic ? Math.round(basicAmt * 0.0325) : 0;
-        const overtime = custom.shift === '12_HOURS' ? Math.round(basicAmt * 0.35) : 0;
-        const reliever = custom.relieverType === 'PERCENT'
-          ? Math.round(basicAmt * 0.1667)
-          : custom.relieverType === 'FIXED'
-            ? Number(custom.relieverCustomValue || 0)
-            : 0;
-
-        const compSubtotal = basicAmt + overtime + reliever + epf + esic + uniformAmt;
-        const compMargin = Math.round((compSubtotal * serviceChargePercent) / 100);
-        const compGrandTotal = compSubtotal + compMargin;
-
-        const flatCalc = computeFlatRate(custom.flatRate, uniformAmt);
-
-        const statutory = billingModel === 'COMPLIANCE' ? {
-          basic: basicAmt,
-          gross: basicAmt + overtime + reliever,
-          overtime,
-          reliever,
-          epf,
-          esic,
-          uniform: uniformAmt,
-          subtotal: compSubtotal,
-          serviceCharge: compMargin,
-          grandTotal: compGrandTotal
-        } : {
-          basic: custom.flatRate,
-          gross: custom.flatRate,
-          overtime: 0,
-          reliever: 0,
-          epf: flatCalc.epf,
-          esic: flatCalc.esic,
-          uniform: flatCalc.kit,
-          subtotal: flatCalc.subtotal,
-          serviceCharge: flatCalc.margin,
-          grandTotal: flatCalc.grandTotal
-        };
-
-        const perHeadRate = billingModel === 'COMPLIANCE' ? compGrandTotal : flatCalc.grandTotal;
-
-        lines.push({
+        pushLine({
+          id: custom.id,
           role: 'CUSTOM',
           label: custom.label,
           count: parsedCount,
           shift: custom.shift,
-          perHeadRate,
-          lineTotal: perHeadRate * parsedCount,
-          statutory,
-          flatBreakup: billingModel === 'FLAT' ? flatCalc : undefined,
-          customConfig: {
-            hasEpf: custom.hasEpf,
-            hasEsic: custom.hasEsic,
-            basic: custom.customBasic,
-            relieverType: custom.relieverType,
-            relieverCustomValue: custom.relieverCustomValue,
-            uniformAllowance: custom.uniformAllowance
+          basic: Number(custom.customBasic) || 15000,
+          flatRate: Number(custom.flatRate) || 0,
+          uniform: Number(custom.uniformAllowance || 250),
+          hasEpf: custom.hasEpf,
+          hasEsic: custom.hasEsic,
+          relieverType: custom.relieverType,
+          relieverCustomValue: Number(custom.relieverCustomValue) || 0,
+          extra: {
+            customConfig: {
+              hasEpf: custom.hasEpf,
+              hasEsic: custom.hasEsic,
+              basic: custom.customBasic,
+              relieverType: custom.relieverType,
+              relieverCustomValue: custom.relieverCustomValue,
+              uniformAllowance: custom.uniformAllowance
+            }
           }
         });
       }
@@ -595,13 +607,21 @@ export default function QuotationsPage() {
   }, [viewMode, selectedProposal, editingProposalId, enabledPresets, presetConfigs, customRoles, billingModel, flatSubOptions, serviceChargePercent, liveServiceMatrix]);
 
   const totalMonthlyBilling = useMemo(() => {
-    return activeChosenServices.reduce((acc: number, item: any) => acc + (item.lineTotal || 0), 0);
+    return round2(activeChosenServices.reduce((acc: number, item: any) => acc + (item.lineTotal || 0), 0));
   }, [activeChosenServices]);
 
   const effectiveBillingModel =
     viewMode === 'PREVIEW' && selectedProposal?.billing_model && !editingProposalId
       ? selectedProposal.billing_model
       : billingModel;
+
+  const isViewingSaved = viewMode === 'PREVIEW' && !!selectedProposal && !editingProposalId;
+  const effectiveMarginPercent =
+    isViewingSaved && selectedProposal?.service_charge_percent != null
+      ? Number(selectedProposal.service_charge_percent)
+      : serviceChargePercent;
+  const effectiveFlatSubOptions: FlatSubOptions =
+    isViewingSaved && selectedProposal?.flat_sub_options ? selectedProposal.flat_sub_options : flatSubOptions;
 
   const docClientName = (selectedProposal?.client_name || clientName || '').trim();
   const docClientAddress = (selectedProposal?.client_address || clientAddress || '').trim();
@@ -630,7 +650,7 @@ export default function QuotationsPage() {
     setBuilderErrors([]);
     setEnabledPresets({ GUARD: true, SUPERVISOR: false, GUNMAN: false, HOUSEKEEPING: false });
     setCustomRoles([]);
-    setFlatSubOptions({ addServiceCharge: true, addEpf: false, addEsic: false, addUniform: false });
+    setFlatSubOptions({ addReliever: true, addServiceCharge: true, addEpf: false, addEsic: false, addUniform: false });
     setActivePageTab('ALL');
     setViewMode('BUILDER');
   };
@@ -649,7 +669,7 @@ export default function QuotationsPage() {
     setServiceChargePercent(prop.service_charge_percent || 8);
 
     if (prop.flat_sub_options) {
-      setFlatSubOptions(prop.flat_sub_options);
+      setFlatSubOptions((prev) => ({ ...prev, addReliever: false, ...prop.flat_sub_options }));
     }
 
     if (prop.visit_date) {
@@ -676,7 +696,7 @@ export default function QuotationsPage() {
               flatRate: s.flatBreakup?.baseRate || s.perHeadRate || prev[s.role].flatRate,
               uniformAllowance: s.statutory?.uniform || 250,
               relieverType: s.statutory?.reliever ? 'PERCENT' : 'NIL',
-              relieverCustomValue: s.statutory?.reliever ? 16.67 : 0
+              relieverCustomValue: s.statutory?.reliever ? relieverPercentFrom(s.statutory) : 0
             }
           }));
         } else {
@@ -690,7 +710,7 @@ export default function QuotationsPage() {
             hasEpf: s.customConfig?.hasEpf ?? true,
             hasEsic: s.customConfig?.hasEsic ?? true,
             relieverType: s.customConfig?.relieverType || (s.statutory?.reliever ? 'PERCENT' : 'NIL'),
-            relieverCustomValue: s.customConfig?.relieverCustomValue ?? (s.statutory?.reliever ? 16.67 : 0),
+            relieverCustomValue: s.customConfig?.relieverCustomValue ?? (s.statutory?.reliever ? relieverPercentFrom(s.statutory) : 0),
             uniformAllowance: s.statutory?.uniform || 250
           });
         }
@@ -962,6 +982,29 @@ export default function QuotationsPage() {
   const pendingProposals = useMemo(() => proposals.filter((p) => p.status === 'PENDING_APPROVAL'), [proposals]);
   const approvedProposals = useMemo(() => proposals.filter((p) => p.status !== 'PENDING_APPROVAL'), [proposals]);
 
+  const flatToggleItems: { key: keyof FlatSubOptions; label: string }[] = [
+    { key: 'addReliever', label: '+ Reliever (Basic ÷ 26 × 4)' },
+    { key: 'addEpf', label: '+ EPF (13%)' },
+    { key: 'addEsic', label: '+ ESIC (3.25%)' },
+    { key: 'addUniform', label: '+ Kit / Uniform' },
+    { key: 'addServiceCharge', label: `+ Service Charge (${serviceChargePercent}%)` }
+  ];
+
+  const flatPresets: { label: string; opts: FlatSubOptions }[] = [
+    { label: 'Basic only', opts: { addReliever: false, addEpf: false, addEsic: false, addUniform: false, addServiceCharge: false } },
+    { label: 'Basic + Reliever', opts: { addReliever: true, addEpf: false, addEsic: false, addUniform: false, addServiceCharge: false } },
+    { label: 'Basic + Reliever + Service Charge', opts: { addReliever: true, addEpf: false, addEsic: false, addUniform: false, addServiceCharge: true } },
+    { label: 'All components', opts: { addReliever: true, addEpf: true, addEsic: true, addUniform: true, addServiceCharge: true } }
+  ];
+
+  const flatFormulaText =
+    'Basic Wages' +
+    (flatSubOptions.addReliever ? ' + Reliever' : '') +
+    (flatSubOptions.addEpf ? ' + EPF (13%)' : '') +
+    (flatSubOptions.addEsic ? ' + ESIC (3.25%)' : '') +
+    (flatSubOptions.addUniform ? ' + Uniform' : '') +
+    (flatSubOptions.addServiceCharge ? ` + Service Charge (${serviceChargePercent}%)` : '');
+
   return (
     <div className="w-full space-y-6 px-1 sm:px-2 pb-16 animate-in fade-in duration-200">
       <style>{PRINT_CSS}</style>
@@ -1079,77 +1122,57 @@ export default function QuotationsPage() {
                 </div>
               </div>
 
-              {/* Sub-Options for Flat Rate[cite: 19] */}
+              {/* Sub-Options for Flat Rate: choose exactly which components go into the rate */}
               {billingModel === 'FLAT' && (
                 <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] font-mono font-bold uppercase text-amber-950 block">
-                      Flat Rate Auto-Calculation Formula Options:
+                      Choose what is included in the flat rate:
                     </span>
-                    <span className="text-[10px] font-mono text-amber-900 font-bold">
-                      Agency Margin: {serviceChargePercent}%
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {flatPresets.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => setFlatSubOptions(preset.opts)}
+                          className="px-2 py-0.5 text-[9px] font-mono font-bold uppercase rounded-md bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 transition cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-bold">
-                    <label className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
-                      flatSubOptions.addServiceCharge ? 'bg-white border-amber-400 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
-                    }`}>
-                      <input
-                        type="checkbox"
-                        checked={flatSubOptions.addServiceCharge}
-                        onChange={(e) => setFlatSubOptions(prev => ({ ...prev, addServiceCharge: e.target.checked }))}
-                        className="rounded text-red-700"
-                      />
-                      <span>+ Margin ({serviceChargePercent}%)</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-bold">
+                    <label className="p-2 rounded-xl border bg-white border-amber-400 text-slate-900 flex items-center gap-2 cursor-not-allowed">
+                      <input type="checkbox" checked disabled className="rounded text-red-700" />
+                      <span>Basic Wages (always)</span>
                     </label>
 
-                    <label className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
-                      flatSubOptions.addEpf ? 'bg-white border-amber-400 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
-                    }`}>
-                      <input
-                        type="checkbox"
-                        checked={flatSubOptions.addEpf}
-                        onChange={(e) => setFlatSubOptions(prev => ({ ...prev, addEpf: e.target.checked }))}
-                        className="rounded text-red-700"
-                      />
-                      <span>+ EPF (13%)</span>
-                    </label>
-
-                    <label className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
-                      flatSubOptions.addEsic ? 'bg-white border-amber-400 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
-                    }`}>
-                      <input
-                        type="checkbox"
-                        checked={flatSubOptions.addEsic}
-                        onChange={(e) => setFlatSubOptions(prev => ({ ...prev, addEsic: e.target.checked }))}
-                        className="rounded text-red-700"
-                      />
-                      <span>+ ESIC (3.25%)</span>
-                    </label>
-
-                    <label className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
-                      flatSubOptions.addUniform ? 'bg-white border-amber-400 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
-                    }`}>
-                      <input
-                        type="checkbox"
-                        checked={flatSubOptions.addUniform}
-                        onChange={(e) => setFlatSubOptions(prev => ({ ...prev, addUniform: e.target.checked }))}
-                        className="rounded text-red-700"
-                      />
-                      <span>+ Kit / Uniform</span>
-                    </label>
+                    {flatToggleItems.map(({ key, label }) => (
+                      <label
+                        key={key}
+                        className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
+                          flatSubOptions[key] ? 'bg-white border-amber-400 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={flatSubOptions[key]}
+                          onChange={(e) => setFlatSubOptions((prev) => ({ ...prev, [key]: e.target.checked }))}
+                          className="rounded text-red-700"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
                   </div>
 
                   {/* Formula Preview Helper */}
-                  <div className="pt-1.5 border-t border-amber-200/80 flex items-center justify-between text-[10.5px] font-mono text-amber-900">
-                    <span>Formula: <strong>Base Flat Rate</strong>
-                      {flatSubOptions.addEpf ? ' + EPF (13%)' : ''}
-                      {flatSubOptions.addEsic ? ' + ESIC (3.25%)' : ''}
-                      {flatSubOptions.addUniform ? ' + Uniform' : ''}
-                      {flatSubOptions.addServiceCharge ? ` + Margin (${serviceChargePercent}%)` : ''}
+                  <div className="pt-1.5 border-t border-amber-200/80 flex items-center justify-between gap-2 text-[10.5px] font-mono text-amber-900">
+                    <span>
+                      Rate = <strong>{flatFormulaText}</strong>
                     </span>
-                    <span className="font-bold text-red-700">Auto-Evaluated</span>
+                    <span className="font-bold text-red-700 shrink-0">Shown on quotation</span>
                   </div>
                 </div>
               )}
@@ -1324,7 +1347,7 @@ export default function QuotationsPage() {
 
                 <div className="sm:col-span-2 space-y-1 pt-1">
                   <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
-                    <span>Agency Margin (%)</span>
+                    <span>Service Charge (%)</span>
                     <div className="flex gap-1">
                       {[5, 8, 10, 12].map((m) => (
                         <button
@@ -1495,10 +1518,10 @@ export default function QuotationsPage() {
                             </div>
                           )}
 
-                          {isChecked && billingModel === 'COMPLIANCE' && (
+                          {isChecked && (billingModel === 'COMPLIANCE' || flatSubOptions.addReliever) && (
                             <div className="space-y-1.5 pt-2 border-t border-slate-100 bg-[#FBFBF9] p-3 rounded-xl">
                               <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">
-                                Reliever Policy (Weekly Off)
+                                Reliever Charges (Weekly Off)
                               </label>
                               <div className="flex flex-wrap items-center gap-2">
                                 <select
@@ -1510,20 +1533,21 @@ export default function QuotationsPage() {
                                       [role]: {
                                         ...p[role],
                                         relieverType: type,
-                                        relieverCustomValue: type === 'PERCENT' ? 16.67 : type === 'FIXED' ? 1500 : 0
+                                        relieverCustomValue: type === 'PERCENT' ? WEEKLY_OFF_PERCENT : type === 'FIXED' ? 1500 : 0
                                       }
                                     }));
                                   }}
                                   className="flex-1 min-w-[140px] px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 outline-none"
                                 >
-                                  <option value="PERCENT">Statutory % (16.67%)</option>
+                                  <option value="PERCENT">% of Basic (default Basic ÷ 26 × 4)</option>
                                   <option value="FIXED">Fixed (₹ / Head)</option>
                                   <option value="NIL">Nil / Included (₹0)</option>
                                 </select>
                                 {cfg.relieverType !== 'NIL' && (
                                   <input
                                     type="number"
-                                    value={cfg.relieverCustomValue}
+                                    step="any"
+                                    value={cfg.relieverType === 'PERCENT' ? Number(Number(cfg.relieverCustomValue).toFixed(4)) : cfg.relieverCustomValue}
                                     onChange={(e) => {
                                       const val = Number(e.target.value);
                                       setPresetConfigs((p) => ({
@@ -1531,10 +1555,27 @@ export default function QuotationsPage() {
                                         [role]: { ...p[role], relieverCustomValue: val }
                                       }));
                                     }}
-                                    className="w-20 px-2 py-1 bg-white border border-slate-200 rounded-lg font-mono text-xs font-bold text-slate-900 outline-none"
+                                    className="w-24 px-2 py-1 bg-white border border-slate-200 rounded-lg font-mono text-xs font-bold text-slate-900 outline-none"
                                   />
                                 )}
+                                {cfg.relieverType === 'PERCENT' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPresetConfigs((p) => ({
+                                        ...p,
+                                        [role]: { ...p[role], relieverCustomValue: WEEKLY_OFF_PERCENT }
+                                      }))
+                                    }
+                                    className="px-2 py-1 text-[9.5px] font-mono font-bold uppercase rounded-md bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                                  >
+                                    Basic ÷ 26 × 4
+                                  </button>
+                                )}
                               </div>
+                              <p className="text-[10px] font-mono text-slate-500">
+                                Reliever = {formatINR(Number(activeItem?.statutory?.reliever) || 0)} per head
+                              </p>
                             </div>
                           )}
                         </div>
@@ -1680,43 +1721,85 @@ export default function QuotationsPage() {
                               <span className="block text-[9px] font-mono text-slate-400 uppercase">Effective Rate</span>
                               <span className="font-mono font-bold text-red-700 text-sm">
                                 {formatINR(
-                                  (() => {
-                                    const b = Number(custom.customBasic) || 15000;
-                                    const epf = custom.hasEpf ? Math.round(b * 0.13) : 0;
-                                    const esic = custom.hasEsic ? Math.round(b * 0.0325) : 0;
-                                    const rel = custom.relieverType === 'PERCENT' ? Math.round(b * 0.1667) : custom.relieverType === 'FIXED' ? Number(custom.relieverCustomValue || 0) : 0;
-                                    const u = Number(custom.uniformAllowance || 250);
-                                    const sub = b + epf + esic + rel + u;
-                                    const m = Math.round((sub * serviceChargePercent) / 100);
-                                    return sub + m;
-                                  })()
+                                  buildComplianceStatutory(
+                                    Number(custom.customBasic) || 15000,
+                                    custom.shift,
+                                    custom.hasEpf,
+                                    custom.hasEsic,
+                                    custom.relieverType,
+                                    Number(custom.relieverCustomValue) || 0,
+                                    Number(custom.uniformAllowance || 250),
+                                    serviceChargePercent
+                                  ).grandTotal
                                 )}
                               </span>
                             </div>
                           </div>
                         </>
                       ) : (
-                        <div className="sm:col-span-4 flex items-center justify-between">
-                          <div className="w-1/2">
-                            <label className="block text-[9.5px] font-mono font-bold text-slate-500 uppercase mb-0.5">
-                              Flat Base Rate (₹ / Head)
-                            </label>
-                            <input
-                              type="number"
-                              value={custom.flatRate}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setCustomRoles((p) => p.map((r) => (r.id === custom.id ? { ...r, flatRate: val } : r)));
-                              }}
-                              className="w-full p-1.5 border border-slate-200 rounded-lg font-mono font-bold text-xs text-red-700"
-                            />
+                        <div className="sm:col-span-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div className="w-1/2">
+                              <label className="block text-[9.5px] font-mono font-bold text-slate-500 uppercase mb-0.5">
+                                Flat Base Rate (₹ / Head)
+                              </label>
+                              <input
+                                type="number"
+                                value={custom.flatRate}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value);
+                                  setCustomRoles((p) => p.map((r) => (r.id === custom.id ? { ...r, flatRate: val } : r)));
+                                }}
+                                className="w-full p-1.5 border border-slate-200 rounded-lg font-mono font-bold text-xs text-red-700"
+                              />
+                            </div>
+                            <div>
+                              <span className="block text-[9px] font-mono text-slate-400 uppercase">Per Head Rate (with Options)</span>
+                              <span className="font-mono font-bold text-slate-900 text-sm">
+                                {formatINR(activeChosenServices.find((x: any) => x.id === custom.id)?.perHeadRate || custom.flatRate)}
+                              </span>
+                            </div>
                           </div>
-                          <div>
-                            <span className="block text-[9px] font-mono text-slate-400 uppercase">Per Head Rate (with Options)</span>
-                            <span className="font-mono font-bold text-slate-900 text-sm">
-                              {formatINR(activeChosenServices.find((x: any) => x.id === custom.id)?.perHeadRate || custom.flatRate)}
-                            </span>
-                          </div>
+
+                          {flatSubOptions.addReliever && (
+                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                              <label className="text-[9.5px] font-mono font-bold text-slate-500 uppercase">Reliever:</label>
+                              <select
+                                value={custom.relieverType}
+                                onChange={(e) => {
+                                  const type = e.target.value as RelieverType;
+                                  setCustomRoles((p) =>
+                                    p.map((r) =>
+                                      r.id === custom.id
+                                        ? {
+                                            ...r,
+                                            relieverType: type,
+                                            relieverCustomValue: type === 'PERCENT' ? WEEKLY_OFF_PERCENT : type === 'FIXED' ? 1500 : 0
+                                          }
+                                        : r
+                                    )
+                                  );
+                                }}
+                                className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                              >
+                                <option value="PERCENT">% of Basic (Basic ÷ 26 × 4)</option>
+                                <option value="FIXED">Fixed (₹ / Head)</option>
+                                <option value="NIL">Nil (₹0)</option>
+                              </select>
+                              {custom.relieverType !== 'NIL' && (
+                                <input
+                                  type="number"
+                                  step="any"
+                                  value={custom.relieverType === 'PERCENT' ? Number(Number(custom.relieverCustomValue).toFixed(4)) : custom.relieverCustomValue}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value);
+                                    setCustomRoles((p) => p.map((r) => (r.id === custom.id ? { ...r, relieverCustomValue: val } : r)));
+                                  }}
+                                  className="w-24 px-2 py-1 bg-white border border-slate-200 rounded-lg font-mono text-xs font-bold text-slate-900 outline-none"
+                                />
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2101,7 +2184,8 @@ export default function QuotationsPage() {
                     billingModel={effectiveBillingModel}
                     activeChosenServices={activeChosenServices}
                     totalMonthlyBilling={totalMonthlyBilling}
-                    effectiveMarginPercent={serviceChargePercent}
+                    effectiveMarginPercent={effectiveMarginPercent}
+                    flatSubOptions={effectiveFlatSubOptions}
                     isApproved={isApproved}
                   />
                 ))
@@ -2149,7 +2233,8 @@ export default function QuotationsPage() {
                 billingModel={effectiveBillingModel}
                 activeChosenServices={activeChosenServices}
                 totalMonthlyBilling={totalMonthlyBilling}
-                effectiveMarginPercent={serviceChargePercent}
+                effectiveMarginPercent={effectiveMarginPercent}
+                    flatSubOptions={effectiveFlatSubOptions}
                 isApproved={isApproved}
               />
             ))

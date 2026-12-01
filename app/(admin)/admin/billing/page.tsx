@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Plus,
   Trash2,
@@ -10,12 +11,11 @@ import {
   Loader2,
   CheckCircle2,
   Ban,
-  Building2,
   Sparkles,
-  ClipboardCheck
+  Edit3
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabaseBrowser';
-import { buildBillHtml, type BillCompany, type BillDocument } from '@/lib/billHtml';
+import { buildBillHtml, DEFAULT_BANK, type BillCompany, type BillDocument } from '@/lib/billHtml';
 import {
   billMonthLabel,
   calculateBill,
@@ -54,6 +54,7 @@ interface BillRow {
   grand_total: number;
   status: 'ISSUED' | 'PAID' | 'CANCELLED';
   proposal_id: string | null;
+  notes?: string | null;
 }
 
 const localISO = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -63,7 +64,9 @@ const DEFAULT_COMPANY: BillCompany = {
   pan: 'AQRPD0652Q',
   address: '012 Ews Apartment A Block Treasure Town Indore',
   email: 'vidhyasecurity@gmail.com',
-  logoUrl: '/assets/img/logo/logo.png'
+  phone: '9826259020',
+  logoUrl: '/assets/img/logo/logo.png',
+  bank: DEFAULT_BANK
 };
 
 const emptyItem = (): BillItem => ({ description: 'Security Guard 12 Hours', totalDays: 30, qty: 1, rate: 0 });
@@ -71,18 +74,19 @@ const emptyItem = (): BillItem => ({ description: 'Security Guard 12 Hours', tot
 const inputStyle =
   'w-full h-10 px-3 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 outline-none focus:border-red-700 focus:ring-2 focus:ring-red-700/20 transition';
 
-const printHtml = (html: string) => {
-  const frame = document.createElement('iframe');
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
-  frame.onload = () => {
+const printBillDocument = (html: string) => {
+  const printWin = window.open('', '_blank', 'width=900,height=800,menubar=no,toolbar=no,status=no,titlebar=no');
+  if (printWin) {
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+    printWin.focus();
     setTimeout(() => {
-      frame.contentWindow?.focus();
-      frame.contentWindow?.print();
-      setTimeout(() => frame.remove(), 2000);
-    }, 300);
-  };
-  frame.srcdoc = html;
-  document.body.appendChild(frame);
+      printWin.print();
+    }, 400);
+  } else {
+    window.print();
+  }
 };
 
 const MONTH_NAMES = [
@@ -90,7 +94,8 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
-export default function BillingPage() {
+function BillingContent() {
+  const searchParams = useSearchParams();
   const supabase = useMemo(() => getSupabase(), []);
 
   const [company, setCompany] = useState<BillCompany>(DEFAULT_COMPANY);
@@ -99,24 +104,34 @@ export default function BillingPage() {
   const [bills, setBills] = useState<BillRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
+  // Bill Form Fields
   const [selectedClientId, setSelectedClientId] = useState('');
-  const [billMonth, setBillMonth] = useState(localISO().slice(0, 7)); // e.g. "2026-04"
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
+  const [isEditingExisting, setIsEditingExisting] = useState(false);
+  const [billMonth, setBillMonth] = useState(localISO().slice(0, 7));
   const [billDate, setBillDate] = useState(localISO());
   const [clientName, setClientName] = useState('');
   const [clientAddress, setClientAddress] = useState('');
   const [proposalId, setProposalId] = useState('');
   const [items, setItems] = useState<BillItem[]>([emptyItem()]);
   const [adjustments, setAdjustments] = useState<BillAdjustment[]>([]);
+  const [notes, setNotes] = useState('');
   const [issuedNo, setIssuedNo] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     const [settingsRes, clientsRes, proposalsRes, billsRes] = await Promise.all([
-      supabase.from('settings').select('company_name,pan_number,address,email,logo,seal_image').eq('id', 1).maybeSingle(),
-      // Fetch only approved active contract clients
+      supabase
+        .from('settings')
+        .select(
+          'company_name,pan_number,address,email,contact_no,phone,logo,seal_image,bank_holder_name,bank_account_no,bank_name,bank_ifsc,bank_branch,bank_upi'
+        )
+        .eq('id', 1)
+        .maybeSingle(),
       supabase.from('clients').select('id,company_name,billing_address,gst_number,status').order('company_name', { ascending: true }),
       supabase
         .from('proposals')
@@ -134,8 +149,17 @@ export default function BillingPage() {
         pan: s.pan_number || prev.pan,
         address: s.address || prev.address,
         email: s.email || prev.email,
+        phone: s.contact_no || s.phone || prev.phone,
         logoUrl: s.logo || prev.logoUrl,
-        sealUrl: s.seal_image || undefined
+        sealUrl: s.seal_image || undefined,
+        bank: {
+          accountHolder: s.bank_holder_name || DEFAULT_BANK.accountHolder,
+          accountNumber: s.bank_account_no || DEFAULT_BANK.accountNumber,
+          bankName: s.bank_name || DEFAULT_BANK.bankName,
+          ifsc: s.bank_ifsc || DEFAULT_BANK.ifsc,
+          branch: s.bank_branch || DEFAULT_BANK.branch,
+          upi: s.bank_upi || DEFAULT_BANK.upi
+        }
       }));
     }
     setClients((clientsRes.data as ClientOption[]) || []);
@@ -149,18 +173,91 @@ export default function BillingPage() {
     load();
   }, [load]);
 
+  // Handle incoming Query Params from Attendance Muster ("Generate Bill from Muster")
+  useEffect(() => {
+    const qClientId = searchParams.get('clientId');
+    const qClientName = searchParams.get('clientName');
+    const qMonth = searchParams.get('month');
+    const qDuties = searchParams.get('duties');
+    const qOt = searchParams.get('ot');
+    const qShift = searchParams.get('shift') || '12';
+    const qGuards = searchParams.get('guardsCount') || '1';
+
+    if (qClientId && qClientName && qMonth) {
+      setSelectedClientId(qClientId);
+      setClientName(qClientName);
+      setBillMonth(qMonth);
+
+      const hit = clients.find((c) => c.id === qClientId || c.company_name.toLowerCase() === qClientName.toLowerCase());
+      if (hit) {
+        let addr = hit.billing_address || '';
+        if (hit.gst_number) {
+          addr = addr ? `${addr} (GSTIN: ${hit.gst_number})` : `GSTIN: ${hit.gst_number}`;
+        }
+        setClientAddress(addr);
+      }
+
+      const totalDutiesNum = Number(qDuties) || 0;
+      const otHoursNum = Number(qOt) || 0;
+      const staffQty = Number(qGuards) || 1;
+
+      supabase
+        .from('bills')
+        .select('items')
+        .ilike('client_name', qClientName.trim())
+        .order('bill_date', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+        .then(({ data: prevBill }) => {
+          let unitRate = 516;
+          let description = `Security Guard (${qShift} Hours Shift)`;
+
+          if (prevBill && Array.isArray(prevBill.items) && prevBill.items.length > 0) {
+            unitRate = Number(prevBill.items[0].rate) || 516;
+            description = prevBill.items[0].description || description;
+          }
+
+          setItems([
+            {
+              description,
+              qty: staffQty,
+              totalDays: totalDutiesNum,
+              rate: unitRate
+            }
+          ]);
+
+          if (otHoursNum > 0) {
+            const shiftHrs = Number(qShift) || 12;
+            const otRate = Math.round(unitRate / shiftHrs);
+            setAdjustments([
+              {
+                label: `Approved Overtime (${otHoursNum} hrs @ ₹${otRate}/hr)`,
+                amount: otHoursNum * otRate
+              }
+            ]);
+          } else {
+            setAdjustments([]);
+          }
+
+          setSyncNotice(
+            `Imported muster data: ${totalDutiesNum} duties${otHoursNum ? ` + ${otHoursNum} OT hrs` : ''}. Rates applied.`
+          );
+        });
+    }
+  }, [searchParams, clients, supabase]);
+
   const doc: BillDocument = useMemo(
-    () => ({ billNo: issuedNo, billDate, billMonth, clientName, clientAddress, items, adjustments }),
-    [issuedNo, billDate, billMonth, clientName, clientAddress, items, adjustments]
+    () => ({ billNo: issuedNo, billDate, billMonth, clientName, clientAddress, items, adjustments, notes }),
+    [issuedNo, billDate, billMonth, clientName, clientAddress, items, adjustments, notes]
   );
   const totals = useMemo(() => calculateBill(items, adjustments), [items, adjustments]);
   const html = useMemo(() => buildBillHtml(doc, company), [doc, company]);
-  const locked = Boolean(issuedNo);
 
-  // Auto-Recall Past Client Rate Structure & Attendance Duties
+  const locked = Boolean(issuedNo) && !isEditingExisting;
+
   const applyClientMemory = useCallback(
     async (targetClientName: string, targetMonth: string) => {
-      if (!targetClientName.trim()) return;
+      if (!targetClientName.trim() || editingBillId) return;
 
       const [yearStr, monthNumStr] = targetMonth.split('-');
       const monthIndex = parseInt(monthNumStr, 10) - 1;
@@ -170,16 +267,14 @@ export default function BillingPage() {
       setSyncNotice('Checking client memory and attendance ledger…');
 
       try {
-        // 1. Fetch most recent previous bill for this client to remember day rates & service setup
         const { data: previousBill } = await supabase
           .from('bills')
-          .select('items, adjustments')
+          .select('items, adjustments, notes')
           .ilike('client_name', targetClientName.trim())
           .order('bill_date', { ascending: false })
           .limit(1)
           .maybeSingle();
 
-        // 2. Fetch logged monthly attendance to pull real duty days & overtime hours
         const { data: attendanceData } = await supabase
           .from('monthly_attendance')
           .select('total_duties, total_ot_hours, guards_data, shift_hours')
@@ -191,7 +286,6 @@ export default function BillingPage() {
         let baseLines: BillItem[] = [];
 
         if (previousBill && Array.isArray(previousBill.items) && previousBill.items.length > 0) {
-          // Re-use established descriptions, staff quantities, and per-day rates
           baseLines = previousBill.items.map((it: any) => ({
             description: it.description || 'Security Guard 12 Hours',
             qty: Number(it.qty) || 1,
@@ -202,8 +296,10 @@ export default function BillingPage() {
           if (previousBill.adjustments && Array.isArray(previousBill.adjustments)) {
             setAdjustments(previousBill.adjustments);
           }
+          if (previousBill.notes) {
+            setNotes(previousBill.notes);
+          }
         } else {
-          // Check if there is an approved proposal to pull rates from
           const matchingProp = proposals.find(
             (p) => p.client_name.trim().toLowerCase() === targetClientName.trim().toLowerCase()
           );
@@ -222,13 +318,11 @@ export default function BillingPage() {
           }
         }
 
-        // 3. If attendance sheet exists for this month, override total duty days with actual on-site logs
         if (attendanceData && Number(attendanceData.total_duties) > 0) {
           const loggedDuties = Number(attendanceData.total_duties);
           const loggedOt = Number(attendanceData.total_ot_hours) || 0;
 
           if (baseLines.length > 0) {
-            // Apply verified duty days to the primary guarding line
             baseLines[0].totalDays = loggedDuties;
           } else {
             baseLines = [
@@ -236,12 +330,11 @@ export default function BillingPage() {
                 description: `Security Guard (${attendanceData.shift_hours || 12} Hours Shift)`,
                 qty: Array.isArray(attendanceData.guards_data) ? attendanceData.guards_data.length : 1,
                 totalDays: loggedDuties,
-                rate: 516 // standard baseline fallback
+                rate: 516
               }
             ];
           }
 
-          // If overtime hours were logged in attendance, add an automatic adjustment line
           if (loggedOt > 0) {
             const otHourlyRate = Math.round((baseLines[0]?.rate || 500) / (attendanceData.shift_hours || 12));
             setAdjustments((prev) => {
@@ -267,7 +360,7 @@ export default function BillingPage() {
         setSyncNotice(null);
       }
     },
-    [supabase, proposals]
+    [supabase, proposals, editingBillId]
   );
 
   const importClient = (clientId: string) => {
@@ -282,14 +375,12 @@ export default function BillingPage() {
       addr = addr ? `${addr} (GSTIN: ${c.gst_number})` : `GSTIN: ${c.gst_number}`;
     }
     setClientAddress(addr);
-
-    // Trigger auto-recall of rates and duties
     applyClientMemory(c.company_name, billMonth);
   };
 
   const handleMonthChange = (newMonth: string) => {
     setBillMonth(newMonth);
-    if (clientName) {
+    if (clientName && !editingBillId) {
       applyClientMemory(clientName, newMonth);
     }
   };
@@ -300,6 +391,8 @@ export default function BillingPage() {
     setAdjustments((prev) => prev.map((a, idx) => (idx === i ? { ...a, ...patch } : a)));
 
   const startNew = () => {
+    setEditingBillId(null);
+    setIsEditingExisting(false);
     setIssuedNo('');
     setSelectedClientId('');
     setProposalId('');
@@ -307,12 +400,15 @@ export default function BillingPage() {
     setClientAddress('');
     setItems([emptyItem()]);
     setAdjustments([]);
+    setNotes('');
     setBillDate(localISO());
     setMessage(null);
     setSyncNotice(null);
   };
 
   const openBill = (b: BillRow) => {
+    setEditingBillId(b.id);
+    setIsEditingExisting(false);
     setIssuedNo(b.bill_no);
     setBillMonth(b.bill_month);
     setBillDate(b.bill_date);
@@ -321,8 +417,9 @@ export default function BillingPage() {
     setProposalId(b.proposal_id || '');
     setItems(b.items);
     setAdjustments(b.adjustments);
+    setNotes(b.notes || '');
     setMessage(null);
-    setSyncNotice(`Viewing saved bill: ${b.bill_no}`);
+    setSyncNotice(`Viewing bill ${b.bill_no}. Click "Edit Bill" above if you need to modify or recalculate.`);
   };
 
   const problems = useMemo(() => {
@@ -334,35 +431,113 @@ export default function BillingPage() {
     return list;
   }, [clientName, items, totals.grandTotal]);
 
-  const issue = async () => {
+  const saveOrUpdate = async () => {
     if (problems.length || locked) return;
     setSaving(true);
     setMessage(null);
 
-    const { data, error } = await supabase.rpc('app_issue_bill', {
-      p: {
-        bill_month: billMonth,
-        bill_date: billDate,
-        client_name: clientName.trim(),
-        client_address: clientAddress.trim(),
-        proposal_id: proposalId || null,
-        items: totals.items,
-        adjustments,
-        total_value: totals.totalValue,
-        grand_total: totals.grandTotal
+    try {
+      if (editingBillId) {
+        const { error } = await supabase
+          .from('bills')
+          .update({
+            bill_month: billMonth,
+            bill_date: billDate,
+            client_name: clientName.trim(),
+            client_address: clientAddress.trim(),
+            proposal_id: proposalId || null,
+            items: totals.items,
+            adjustments,
+            notes: notes.trim(),
+            total_value: totals.totalValue,
+            grand_total: totals.grandTotal
+          })
+          .eq('id', editingBillId);
+
+        if (error) throw error;
+
+        setIsEditingExisting(false);
+        setMessage({ kind: 'ok', text: `Invoice ${issuedNo} updated and overwritten successfully.` });
+      } else {
+        const { data, error } = await supabase.rpc('app_issue_bill', {
+          p: {
+            bill_month: billMonth,
+            bill_date: billDate,
+            client_name: clientName.trim(),
+            client_address: clientAddress.trim(),
+            proposal_id: proposalId || null,
+            items: totals.items,
+            adjustments,
+            notes: notes.trim(),
+            total_value: totals.totalValue,
+            grand_total: totals.grandTotal
+          }
+        });
+
+        if (error) throw error;
+
+        const saved = data as BillRow;
+        setEditingBillId(saved.id);
+        setIssuedNo(saved.bill_no);
+        setIsEditingExisting(false);
+        setMessage({ kind: 'ok', text: `Invoice ${saved.bill_no} created and synchronized with client vault.` });
       }
-    });
-
-    setSaving(false);
-    if (error) {
-      setMessage({ kind: 'error', text: `Bill not saved: ${error.message}` });
-      return;
+      load();
+    } catch (err: any) {
+      setMessage({ kind: 'error', text: `Error saving bill: ${err.message}` });
+    } finally {
+      setSaving(false);
     }
+  };
 
-    const saved = data as BillRow;
-    setIssuedNo(saved.bill_no);
-    setMessage({ kind: 'ok', text: `Invoice ${saved.bill_no} created and synchronized with client vault.` });
-    load();
+  const deleteBill = async (b: BillRow) => {
+    const confirmDelete = window.confirm(
+      `Are you sure you want to completely delete Bill "${b.bill_no}" for ${b.client_name}? This action cannot be undone.`
+    );
+    if (!confirmDelete) return;
+
+    try {
+      const { data, error } = await supabase
+        .from('bills')
+        .delete()
+        .eq('id', b.id)
+        .select();
+
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        throw new Error('Database denied deletion. Please run the SQL delete policy in Supabase.');
+      }
+
+      setBills((prev) => prev.filter((item) => item.id !== b.id));
+      setMessage({ kind: 'ok', text: `Invoice ${b.bill_no} was permanently deleted.` });
+
+      if (editingBillId === b.id) {
+        startNew();
+      }
+    } catch (err: any) {
+      setMessage({ kind: 'error', text: `Could not delete bill: ${err.message}` });
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.saveDocketPdf) {
+      setExportingPdf(true);
+      try {
+        const res = await (window as any).electronAPI.saveDocketPdf(`Invoice_${issuedNo || 'Draft'}`, 'Invoices');
+        if (res.success) {
+          setMessage({ kind: 'ok', text: `PDF exported & opened from Documents/VSF ERP/Invoices.` });
+        } else {
+          printBillDocument(html);
+        }
+      } catch {
+        printBillDocument(html);
+      } finally {
+        setExportingPdf(false);
+      }
+    } else {
+      printBillDocument(html);
+    }
   };
 
   const setStatus = async (b: BillRow, status: BillRow['status']) => {
@@ -403,12 +578,38 @@ export default function BillingPage() {
         {/* Form Container */}
         <section className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-7 space-y-6 shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h2 className="text-base font-black uppercase text-slate-900 tracking-tight">Invoice Details</h2>
-            {locked && (
-              <button onClick={startNew} className="text-xs font-bold text-red-700 hover:underline flex items-center gap-1 cursor-pointer">
-                <FilePlus2 size={15} /> Create Next Bill
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-black uppercase text-slate-900 tracking-tight">
+                {editingBillId ? (isEditingExisting ? `Editing Bill: ${issuedNo}` : `Viewing Bill: ${issuedNo}`) : 'New Invoice'}
+              </h2>
+            </div>
+            <div className="flex items-center gap-3">
+              {editingBillId && !isEditingExisting && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingExisting(true)}
+                  className="text-xs font-bold bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1.5 rounded-xl hover:bg-amber-100 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Edit3 size={14} /> Edit Bill
+                </button>
+              )}
+              {editingBillId && isEditingExisting && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingExisting(false)}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={startNew}
+                className="text-xs font-bold text-red-700 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <FilePlus2 size={15} /> Create New
               </button>
-            )}
+            </div>
           </div>
 
           {/* Client Selection */}
@@ -483,7 +684,7 @@ export default function BillingPage() {
             </div>
           </div>
 
-          {/* Line items with day rate and total days */}
+          {/* Line items */}
           <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between">
               <div>
@@ -628,6 +829,46 @@ export default function BillingPage() {
             ))}
           </div>
 
+          {/* Invoice Notes / Remarks (Prints in Bottom-Left Box) */}
+          <div className="space-y-2 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                  Invoice Notes / Remarks (Prints in Bold)
+                </h3>
+                <p className="text-[10px] font-mono text-slate-400">
+                  Appears in bold inside the bottom-left box of the printed invoice
+                </p>
+              </div>
+              {!locked && (
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Verified attendance muster sheet attached.',
+                    'Payment due within 7 days via NEFT/RTGS.',
+                    'Approved extra festival / reliever duties included.'
+                  ].map((snippet, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setNotes((prev) => (prev.trim() ? `${prev.trim()}\n${snippet}` : snippet))}
+                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold transition cursor-pointer"
+                    >
+                      + {snippet.split(' ').slice(0, 3).join(' ')}...
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <textarea
+              rows={3}
+              disabled={locked}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Write payment instructions, attendance sheet reference, or special remarks here..."
+              className="w-full p-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-red-700 focus:ring-2 focus:ring-red-700/20 transition disabled:bg-slate-50"
+            />
+          </div>
+
           {/* Grand Total */}
           <div className="flex items-center justify-between rounded-2xl bg-slate-950 text-white p-5 shadow-inner">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Grand Total Payable</span>
@@ -636,21 +877,22 @@ export default function BillingPage() {
             </span>
           </div>
 
-          {/* Buttons */}
+          {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button
-              onClick={issue}
-              disabled={saving || locked || problems.length > 0}
+              onClick={saveOrUpdate}
+              disabled={saving || (locked && !isEditingExisting) || problems.length > 0}
               className="flex-1 py-3.5 px-6 rounded-2xl bg-red-700 hover:bg-red-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black text-xs uppercase tracking-wider shadow-md shadow-red-700/20 transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
             >
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-              {locked ? `Issued as ${issuedNo}` : 'Save and Get Bill Number'}
+              {editingBillId ? (isEditingExisting ? `Save Changes & Overwrite (${issuedNo})` : `Viewing ${issuedNo}`) : 'Save and Generate Bill No'}
             </button>
             <button
-              onClick={() => printHtml(buildBillHtml(doc, company))}
+              onClick={handleExportPdf}
+              disabled={exportingPdf}
               className="py-3.5 px-6 rounded-2xl border-2 border-slate-200 hover:border-red-700 hover:text-red-700 font-bold text-xs uppercase tracking-wider transition flex items-center justify-center gap-2 cursor-pointer bg-white"
             >
-              <Printer size={16} /> Print / PDF
+              {exportingPdf ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />} Print / Export PDF
             </button>
           </div>
         </section>
@@ -683,13 +925,23 @@ export default function BillingPage() {
                       </p>
                     </button>
                     <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => {
+                          openBill(b);
+                          setIsEditingExisting(true);
+                        }}
+                        className="p-1.5 text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg flex items-center gap-1 cursor-pointer"
+                        title="Edit bill"
+                      >
+                        <Edit3 size={14} /> Edit
+                      </button>
                       <span
                         className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
                           b.status === 'PAID'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : b.status === 'CANCELLED'
-                            ? 'bg-slate-100 text-slate-500 border-slate-200'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                              ? 'bg-slate-100 text-slate-500 border-slate-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                       >
                         {b.status}
@@ -704,6 +956,13 @@ export default function BillingPage() {
                           </button>
                         </div>
                       )}
+                      <button
+                        onClick={() => deleteBill(b)}
+                        title="Delete bill permanently"
+                        className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                      >
+                        <Trash2 size={15} />
+                      </button>
                     </div>
                   </li>
                 ))}
@@ -713,5 +972,20 @@ export default function BillingPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+export default function BillingPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-20 text-center font-mono text-sm text-slate-400 flex flex-col items-center gap-2">
+          <Loader2 className="animate-spin text-red-700" size={24} />
+          <span>Loading billing and contract accounts...</span>
+        </div>
+      }
+    >
+      <BillingContent />
+    </Suspense>
   );
 }

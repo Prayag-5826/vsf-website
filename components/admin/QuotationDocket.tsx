@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { ShieldCheck, Award, Building, FileCheck } from 'lucide-react';
 import { ShiftType } from '@/lib/billingMath';
 
 export type PageNo = 1 | 2 | 3 | 4 | 5;
@@ -11,6 +10,8 @@ export interface DocketCompanyInfo {
   address: string;
   contactNo: string;
   email: string;
+  /** Optional. If omitted, it is derived from the e-mail domain (contact@x.in -> x.in). */
+  website?: string;
   directorName: string;
   logo: string;
   sealImage?: string;
@@ -24,6 +25,7 @@ export interface DocketCompanyInfo {
 }
 
 export interface FlatSubOptions {
+  addReliever?: boolean;
   addServiceCharge?: boolean;
   addEpf?: boolean;
   addEsic?: boolean;
@@ -53,22 +55,52 @@ export interface QuotationDocketProps {
     esic: number;
   };
   flatSubOptions?: FlatSubOptions;
+  /** Small sub-heading shown under "Schedule of Rates" (wage notification period). */
+  wageBasisNote?: string;
 }
 
 const TOTAL_PAGES = 5;
 const HELPLINE = '+91 9826259020';
 
+/**
+ * Typeface of the whole docket. Change it here and every page follows.
+ * (Same Helvetica / Arial family as the approved PDF; Noto Sans Devanagari is
+ * only used for the Hindi tagline.)
+ */
+const DOCKET_FONT =
+  '"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "Noto Sans Devanagari", sans-serif';
+
+/**
+ * When true, the "Scope of services" page only lists the blocks that match the
+ * services selected in the proposal (e.g. no armed-escort / housekeeping block
+ * on a pure Security Guard quotation). Set to false to always print all four.
+ */
+const FILTER_SCOPE_BY_SERVICE = true;
+
 // Defaults live in ONE place so every table, total and note on the docket agrees
 const DEFAULT_BASIC = 15000;
 const DEFAULT_UNIFORM = 836;
 const DEFAULT_MARGIN_PERCENT = 8;
+const WAGE_BASIS_NOTE = 'As per Madhya Pradesh Government minimum wages, effective from 01/10/2026 – 31/03/2027';
+
+const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+
+type BreakdownRow = {
+  label: string;
+  value: (l: LineCalc) => number;
+  /** Sub-total rows: bold, tinted, and not numbered. */
+  emphasis?: boolean;
+};
 
 const LOGO_FALLBACK = `data:image/svg+xml;utf8,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><circle cx="28" cy="28" r="26" fill="#fff" stroke="#991b1b" stroke-width="3"/><text x="28" y="33" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#991b1b" text-anchor="middle">VSF</text></svg>'
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><circle cx="28" cy="28" r="26" fill="#fff" stroke="#7b1017" stroke-width="3"/><text x="28" y="33" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#7b1017" text-anchor="middle">VSF</text></svg>'
 )}`;
 
 const formatINR = (value: number): string =>
   `₹${(Number(value) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const formatINRShort = (value: number): string =>
+  `₹${(Number(value) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 const formatPercent = (value: number): string => `${Number(value)}%`;
 
@@ -79,6 +111,36 @@ const num = (value: unknown, fallback = 0): number => {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 };
+
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const numberWord = (n: number): string =>
+  Number.isInteger(n) && n >= 0 && n <= 10 ? `${NUMBER_WORDS[n]} (${n})` : String(n);
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** "29/11/2026" (or any parseable date) + N days -> "29/12/2026". */
+const addDaysLabel = (dateText: string, days: number): string => {
+  const text = (dateText || '').trim();
+  const m = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(text);
+  let d: Date | null = null;
+  if (m) {
+    d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  } else {
+    const t = Date.parse(text);
+    d = Number.isFinite(t) ? new Date(t) : null;
+  }
+  if (!d || Number.isNaN(d.getTime())) return `${days} days from issue`;
+  d.setDate(d.getDate() + days);
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+};
+
+const joinList = (items: string[]): string => {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+};
+
+const isArmedLabel = (label: string): boolean => /gun|armed|escort/i.test(label);
+const isHousekeepingLabel = (label: string): boolean => /house|keeping|sanit|janitor|clean|facility/i.test(label);
 
 interface LineCalc {
   basic: number;
@@ -93,20 +155,53 @@ interface LineCalc {
   total: number;
 }
 
-/** The single source of truth for one service line's wage structure. */
+/**
+ * The single source of truth for one service line's wage structure.
+ * It reads exactly what was saved with the proposal, so a rate that excludes
+ * EPF / ESIC / service charge is shown that way (no hidden recomputation).
+ */
 function calcLine(srv: any, marginPercent: number): LineCalc {
-  const st = srv?.statutory ?? {};
+  const st = srv?.statutory;
+
+  // Old records without a wage structure: show the agreed per-head rate as a single line
+  if (!st) {
+    const t = num(srv?.perHeadRate);
+    return { basic: t, overtime: 0, reliever: 0, gross: t, epf: 0, esic: 0, uniform: 0, subtotal: t, margin: 0, total: t };
+  }
+
   const basic = num(st.basic ?? st.gross, DEFAULT_BASIC);
   const overtime = num(st.overtime ?? st.additional12Hrs);
   const reliever = num(st.reliever);
   const epf = num(st.epf);
   const esic = num(st.esic);
   const uniform = num(st.uniform, DEFAULT_UNIFORM);
-  const gross = basic + overtime + reliever;
-  const subtotal = gross + epf + esic + uniform;
-  const margin = Math.round((subtotal * marginPercent) / 100);
-  return { basic, overtime, reliever, gross, epf, esic, uniform, subtotal, margin, total: subtotal + margin };
+  const gross = round2(basic + overtime + reliever);
+  const subtotal = round2(gross + epf + esic + uniform);
+  const margin =
+    st.serviceCharge !== undefined && st.serviceCharge !== null
+      ? num(st.serviceCharge)
+      : round2((subtotal * marginPercent) / 100);
+  return { basic, overtime, reliever, gross, epf, esic, uniform, subtotal, margin, total: round2(subtotal + margin) };
 }
+
+/* ───────── small presentational pieces (module level, so they never remount) ───────── */
+
+/** Section heading with the red marker bar, as used in the PDF. */
+const SectionTitle = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex items-center gap-3">
+    <span className="h-6 w-[9px] shrink-0 bg-[#c8161d]" />
+    <h3 className="text-[17px] font-bold leading-tight text-[#7b1017]">{children}</h3>
+  </div>
+);
+
+/** Page heading with the short red underline, as used in the PDF. */
+const PageTitle = ({ title, subtitle }: { title: React.ReactNode; subtitle?: React.ReactNode }) => (
+  <div>
+    <h2 className="text-[25px] font-bold leading-tight text-[#7b1017]">{title}</h2>
+    {subtitle ? <p className="mt-0.5 text-[11.5px] italic text-[#6d625a]">{subtitle}</p> : null}
+    <div className="mt-1.5 h-[3px] w-[190px] bg-[#c8161d]" />
+  </div>
+);
 
 export default function QuotationDocket({
   pageNo,
@@ -121,11 +216,10 @@ export default function QuotationDocket({
   paymentTermsDays,
   billingModel,
   activeChosenServices,
-  totalMonthlyBilling,
   effectiveMarginPercent,
   isApproved,
   statutoryRates = { overtime: 35, reliever: 16.67, epf: 13, esic: 3.25 },
-  flatSubOptions,
+  wageBasisNote = WAGE_BASIS_NOTE,
 }: QuotationDocketProps) {
   const docClientName = (clientName || '').trim();
   const docClientAddress = (clientAddress || '').trim();
@@ -138,112 +232,98 @@ export default function QuotationDocket({
 
   const lines = activeChosenServices.map((s) => calcLine(s, marginPercent));
 
-  const complianceTotal = activeChosenServices.reduce(
-    (sum: number, srv: any, i: number) => sum + lines[i].total * (num(srv.count, 1) || 1),
-    0
+  const grandTotal = round2(
+    activeChosenServices.reduce((sum: number, srv: any, i: number) => sum + lines[i].total * (num(srv.count, 1) || 1), 0)
   );
-  const grandTotal = billingModel === 'COMPLIANCE' ? complianceTotal : num(totalMonthlyBilling);
+  const gstAmount = round2(grandTotal * 0.18);
 
-  const getFlatInclusionsLabel = (): string | null => {
-    if (billingModel !== 'FLAT') return null;
-    const options = flatSubOptions || activeChosenServices?.[0]?.flatSubOptions;
-    if (!options) return null;
+  /* ───────── what the proposal is for (drives titles, wording and scope blocks) ───────── */
+  const serviceLabels = Array.from(
+    new Set(activeChosenServices.map((s: any) => String(s?.label || '').trim()).filter(Boolean))
+  );
+  const single = activeChosenServices.length === 1 ? activeChosenServices[0] : null;
+  const hoursOf = (s: any): number => (s?.shift === '12_HOURS' ? 12 : 8);
+  const totalPosts = activeChosenServices.reduce((n: number, s: any) => n + (num(s.count, 1) || 1), 0);
 
-    const parts: string[] = [];
-    if (options.addEpf) parts.push(`EPF (${formatPercent(statutoryRates.epf)})`);
-    if (options.addEsic) parts.push(`ESIC (${formatPercent(statutoryRates.esic)})`);
-    if (options.addUniform) parts.push('Kit & Uniform Allowance');
-    if (options.addServiceCharge) parts.push(`Agency Service Margin (${formatPercent(marginPercent)})`);
+  const hasArmed = serviceLabels.some(isArmedLabel);
+  const hasHousekeeping = serviceLabels.some(isHousekeepingLabel);
+  const hasGuard =
+    serviceLabels.length === 0 || serviceLabels.some((l) => !isArmedLabel(l) && !isHousekeepingLabel(l));
 
-    return parts.length ? `Negotiated Base Wage + ${parts.join(' + ')}` : null;
-  };
+  const serviceBanner = single
+    ? `${single.label} Services (${hoursOf(single)} Hours)`
+    : serviceLabels.length
+      ? `${serviceLabels.join(' + ')} Services`
+      : 'Manpower Services';
+  const footerService = serviceLabels.length ? `${serviceLabels.join(' / ')} Services` : 'Manpower Services';
+  const serviceLine = single
+    ? `${single.label} – ${hoursOf(single)} hours (continuous) duty`
+    : serviceLabels.join(' + ') || 'Manpower services';
+  const serviceNoun = joinList(
+    [hasGuard ? 'security guarding' : '', hasArmed ? 'armed escort' : '', hasHousekeeping ? 'housekeeping' : ''].filter(
+      Boolean
+    )
+  );
+  const personnelNoun = hasHousekeeping ? 'security guard, supervisor or housekeeping personnel' : 'security guard or supervisor';
+
+  /* ───────── company header bits ───────── */
+  const [nameMain, ...nameRest] = (company.companyName || '').split(/\s*&\s*/);
+  const nameSub = nameRest.length ? `& ${nameRest.join(' & ')}` : '';
+  const website = company.website || (company.email.includes('@') ? company.email.split('@')[1] : '');
 
   /* ───────── shared building blocks ───────── */
 
   const renderHeader = () => (
-    <div className="mb-3 flex w-full items-center justify-between gap-4 border-b-2 border-red-800 pb-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <img
-          src={company.logo || '/assets/img/logo/logo.png'}
-          alt="Company logo"
-          className="h-14 w-14 shrink-0 object-contain"
-          onError={(e: any) => {
-            const img = e.currentTarget;
-            if (img.dataset.fallback === '1') return;
-            img.dataset.fallback = '1';
-            img.src = LOGO_FALLBACK;
-          }}
-        />
-        <div className="min-w-0 leading-snug">
-          <h1 className="text-[16px] font-bold text-slate-900">{company.companyName}</h1>
-          <p className="text-[10px] text-slate-600">{company.address}</p>
-          <p className="text-[10px] text-slate-600">
-            {company.contactNo} &nbsp;|&nbsp; {company.email}
-          </p>
+    <>
+      <div className="flex items-center justify-between gap-5 px-[56px] pb-5 pt-8">
+        <div className="flex min-w-0 items-center gap-4">
+          <img
+            src={company.logo || '/assets/img/logo/logo.png'}
+            alt="Company logo"
+            className="h-[68px] w-[68px] shrink-0 object-contain"
+            onError={(e: any) => {
+              const img = e.currentTarget;
+              if (img.dataset.fallback === '1') return;
+              img.dataset.fallback = '1';
+              img.src = LOGO_FALLBACK;
+            }}
+          />
+          <div className="min-w-0 leading-tight">
+            <h1 className="text-[22px] font-bold tracking-wide text-[#7b1017]">{nameMain}</h1>
+            {nameSub ? <p className="mt-0.5 text-[14px] font-bold tracking-wide text-[#c8161d]">{nameSub}</p> : null}
+            <p className="mt-1 text-[12px] italic text-[#6d625a]">
+              Protection &amp; Security &bull; PSARA Madhya Pradesh licensed
+            </p>
+          </div>
+        </div>
+
+        <div className="max-w-[270px] shrink-0 text-right text-[11.5px] leading-[1.55] text-[#4a4039]">
+          <p>{company.address}</p>
+          <p>{company.contactNo}</p>
+          <p>{company.email}</p>
+          {website ? <p>{website}</p> : null}
         </div>
       </div>
-
-      <div className="shrink-0 text-right text-[10px] leading-snug text-slate-600">
-        <p className="text-[11px] font-semibold text-red-800">PSARA Madhya Pradesh licensed</p>
-        <p>24/7 helpline: {HELPLINE}</p>
-        <p className="font-medium text-slate-800">Date: {docDate}</p>
-      </div>
-    </div>
+      <div className="h-[6px] bg-[#7b1017]" />
+      <div className="h-[3px] bg-[#c9921b]" />
+    </>
   );
 
-  const renderSignature = (title: string, showFirmLine = false) => (
-    <div className="space-y-1 text-center">
-      {showFirmLine && <p className="text-[10px] text-slate-600">For {company.companyName}</p>}
-      <div
-        className={`mx-auto flex h-16 w-32 items-center justify-center rounded p-1 ${
-          company.sealImage && isApproved ? '' : 'border border-dashed border-slate-300'
-        }`}
-      >
-        {company.sealImage && isApproved ? (
-          <img src={company.sealImage} alt="Official seal" className="max-h-full max-w-full object-contain" />
-        ) : (
-          <span className="text-center text-[9px] leading-tight text-slate-400">
-            {isApproved ? 'Official stamp' : 'Pending authorisation'}
-          </span>
-        )}
-      </div>
-      <p className="text-[12px] font-semibold text-slate-900">{company.directorName}</p>
-      <p className="text-[10px] text-slate-600">{title}</p>
-    </div>
-  );
-
-  const renderFooter = (pNo: PageNo, left: React.ReactNode, signatureTitle: string, showFirmLine = false) => (
-    <div className="mt-auto flex items-end justify-between gap-4 border-t border-slate-300 pt-3">
-      <div className="space-y-0.5 text-[10px] text-slate-600">
-        {left}
-        <p className="pt-0.5 text-[9.5px] text-slate-400">
-          Page {pNo} of {TOTAL_PAGES} &nbsp;|&nbsp; Ref: {docRef}
+  const renderFooter = (pNo: PageNo) => (
+    <div className="flex items-end justify-between gap-4 border-t-2 border-[#a3161c] bg-[#7b1017] px-[56px] py-4 text-white">
+      <div className="min-w-0 leading-snug">
+        <p className="text-[12.5px] font-bold uppercase">{company.companyName}</p>
+        <p className="mt-0.5 text-[11.5px] text-white/90">
+          24/7 helpline: {HELPLINE} &nbsp;|&nbsp; Ref: {docRef}
         </p>
       </div>
-      {renderSignature(signatureTitle, showFirmLine)}
-    </div>
-  );
-
-  const renderClientBlock = (label: string, rightLabel: string, rightValue: string) => (
-    <div className="flex items-start justify-between gap-4 rounded-md border border-slate-200 bg-slate-50 p-3">
-      <div className="min-w-0">
-        <p className="text-[10px] text-slate-500">{label}</p>
-        <p className="mt-0.5 text-[15px] font-bold leading-snug text-slate-900">
-          {docClientName || 'Valued client'}
+      <div className="shrink-0 text-right leading-snug">
+        <p className="text-[11.5px]">
+          Page {pNo} of {TOTAL_PAGES}
         </p>
-        <p className="mt-0.5 text-[11.5px] leading-tight text-slate-700">
-          Premises: {docClientAddress || 'Indore, Madhya Pradesh'}
-        </p>
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="text-[10px] text-slate-500">{rightLabel}</p>
-        <p className="mt-0.5 text-[12px] font-semibold text-slate-900">{rightValue}</p>
+        <p className="text-[11.5px] text-[#f3d27a]">Quotation – {footerService}</p>
       </div>
     </div>
-  );
-
-  const SectionTitle = ({ children }: { children: React.ReactNode }) => (
-    <h3 className="border-b border-red-200 pb-1 text-[13px] font-semibold text-red-800">{children}</h3>
   );
 
   const registrations: [string, string][] = [
@@ -257,28 +337,129 @@ export default function QuotationDocket({
     ['Managing Director', company.directorName],
   ];
 
-  const containerClass = `vsf-sheet font-sans ${mode === 'screen' ? 'rounded-lg border border-slate-200 shadow-lg' : ''}`;
+  const containerClass = `vsf-sheet flex flex-col bg-white text-[#2b2b2b] ${
+    mode === 'screen' ? 'overflow-hidden rounded-lg border border-slate-200 shadow-lg' : ''
+  }`;
+  // Inline so it always wins over the sheet's own padding: the maroon bands must run edge to edge.
+  const containerStyle = {
+    padding: 0,
+    fontFamily: DOCKET_FONT,
+    WebkitPrintColorAdjust: 'exact',
+    printColorAdjust: 'exact',
+  } as React.CSSProperties;
 
-  const th = 'border-b border-slate-300 px-2.5 py-2 font-semibold';
-  const td = 'border-b border-slate-200 px-2.5 py-1.5';
+  /* ───────── page 2 breakdown: only the components included in the rate are shown ───────── */
+  const anyLine = (pick: (l: LineCalc) => number) => lines.some((l) => pick(l) > 0);
+  const hasOvertime = anyLine((l) => l.overtime);
+  const hasReliever = anyLine((l) => l.reliever);
+  const hasEpf = anyLine((l) => l.epf);
+  const hasEsic = anyLine((l) => l.esic);
+  const hasUniform = anyLine((l) => l.uniform);
+  const hasMargin = anyLine((l) => l.margin);
+  const hasAfterGross = hasEpf || hasEsic || hasUniform;
 
-  /* ───────── page 2 table rows (compliance) ───────── */
-  const hasReliever = lines.some((l) => l.reliever > 0);
-  const complianceRows: {
-    sr: number;
-    label: string;
-    benchmark: string;
-    value: (l: LineCalc) => number;
-    emphasis?: boolean;
-  }[] = [
-    { sr: 1, label: 'Basic minimum wages (26-day basis)', benchmark: 'Basic', value: (l) => l.basic, emphasis: true },
-    { sr: 2, label: 'Overtime allowance (additional 4 hours)', benchmark: formatPercent(statutoryRates.overtime), value: (l) => l.overtime },
-    { sr: 3, label: 'Reliever charges (weekly day-off allowance)', benchmark: hasReliever ? formatPercent(statutoryRates.reliever) : 'Nil', value: (l) => l.reliever },
-    { sr: 4, label: 'Gross guard earnings (subtotal A)', benchmark: '–', value: (l) => l.gross, emphasis: true },
-    { sr: 5, label: 'Provident Fund (EPF employer contribution)', benchmark: formatPercent(statutoryRates.epf), value: (l) => l.epf },
-    { sr: 6, label: 'ESIC medical & accidental insurance', benchmark: formatPercent(statutoryRates.esic), value: (l) => l.esic },
-    { sr: 7, label: 'Uniform kit, LWF & festival leaves', benchmark: 'Statutory', value: (l) => l.uniform },
-    { sr: 8, label: 'Agency administrative & service margin', benchmark: formatPercent(marginPercent), value: (l) => l.margin, emphasis: true },
+  const relieverLabel = (): string => {
+    const ref = lines.find((l) => l.reliever > 0);
+    if (!ref || ref.basic <= 0) return 'Reliever charges (weekly day-off allowance)';
+    if (Math.abs(ref.reliever - round2((ref.basic / 26) * 4)) < 0.011) {
+      return lines.length === 1
+        ? `Reliever charges (${formatINRShort(ref.basic)} ÷ 26 × 4)`
+        : 'Reliever charges (Basic ÷ 26 × 4)';
+    }
+    return `Reliever charges @ ${formatPercent(Number(((ref.reliever / ref.basic) * 100).toFixed(2)))} of basic`;
+  };
+
+  const breakdownRows: BreakdownRow[] = [
+    {
+      label: billingModel === 'FLAT' ? 'Basic minimum wages' : 'Basic minimum wages (26-day basis)',
+      value: (l) => l.basic,
+    },
+  ];
+  if (hasOvertime) {
+    breakdownRows.push({
+      label: `Overtime allowance (additional 4 hours) @ ${formatPercent(statutoryRates.overtime)}`,
+      value: (l) => l.overtime,
+    });
+  }
+  if (hasReliever) {
+    breakdownRows.push({ label: relieverLabel(), value: (l) => l.reliever });
+  }
+  if (hasOvertime || hasReliever) {
+    const parts = ['Basic', hasOvertime ? 'Overtime' : '', hasReliever ? 'Reliever' : ''].filter(Boolean);
+    breakdownRows.push({ label: `Sub-total (${parts.join(' + ')})`, value: (l) => l.gross, emphasis: true });
+  }
+  if (hasEpf) {
+    breakdownRows.push({
+      label: `Provident Fund (EPF employer contribution) @ ${formatPercent(statutoryRates.epf)}`,
+      value: (l) => l.epf,
+    });
+  }
+  if (hasEsic) {
+    breakdownRows.push({
+      label: `ESIC medical & accidental insurance @ ${formatPercent(statutoryRates.esic)}`,
+      value: (l) => l.esic,
+    });
+  }
+  if (hasUniform) {
+    breakdownRows.push({ label: 'Uniform kit, LWF & festival leaves', value: (l) => l.uniform });
+  }
+  if (hasAfterGross && hasMargin) {
+    breakdownRows.push({ label: 'Sub-total (before service charges)', value: (l) => l.subtotal, emphasis: true });
+  }
+  if (hasMargin) {
+    breakdownRows.push({
+      label: `Service charges @ ${formatPercent(marginPercent)} on ${
+        hasOvertime || hasReliever || hasAfterGross ? 'sub-total' : 'Basic Minimum Wages'
+      }`,
+      value: (l) => l.margin,
+    });
+  }
+
+  const rowNumbers = (() => {
+    let n = 0;
+    return breakdownRows.map((r) => (r.emphasis ? '' : String(++n)));
+  })();
+
+  const rateBasisParts = [
+    'Basic minimum wages',
+    hasOvertime ? 'Overtime' : '',
+    hasReliever ? 'Reliever charges' : '',
+    hasEpf ? 'EPF' : '',
+    hasEsic ? 'ESIC' : '',
+    hasUniform ? 'Uniform / kit allowance' : '',
+    hasMargin ? 'Service charges' : '',
+  ].filter(Boolean);
+
+  const showRoleSummary =
+    activeChosenServices.length > 1 || activeChosenServices.some((s: any) => (num(s.count, 1) || 1) !== 1);
+
+  // Tighter rows only when the sheet carries a lot (long wage structure or several roles) so it still fits one A4 page
+  const dense = breakdownRows.length > 6 || showRoleSummary || lines.length > 1;
+  const tText = dense ? 'text-[12px]' : 'text-[13.5px]';
+  const cellPad = dense ? 'px-3.5 py-1.5' : 'px-4 py-2.5';
+  const termsText = showRoleSummary ? 'text-[11.5px]' : dense ? 'text-[12.5px]' : 'text-[13.5px]';
+
+  const postsPhrase = single
+    ? `Rates are for ${numberWord(num(single.count, 1) || 1)} ${single.label} ${
+        (num(single.count, 1) || 1) === 1 ? 'post' : 'posts'
+      } on ${hoursOf(single)}-hour duty, on a continuous 30/31 days monthly cycle.`
+    : 'Rates are quoted per head, per post deployed, on a continuous 30/31 days monthly cycle.';
+
+  const engagementTerms: React.ReactNode[] = [
+    postsPhrase,
+    <>
+      Offer valid for <strong>{validityDays} calendar days</strong> from the date of issue.
+    </>,
+    <>
+      Monthly invoices are payable within <strong>{paymentTermsDays} calendar days</strong> of submission.
+    </>,
+    <>
+      <strong>GST @ 18% extra</strong> as applicable under prevailing tax statutes (Direct / RCM).
+    </>,
+    'Direct recruitment or hiring of deployed staff is prohibited without official clearance and payment of placement compensation.',
+    <>
+      <strong>Gender rate parity:</strong> Male and Female (Lady) Security Guard deployments carry identical rates.
+    </>,
   ];
 
   /* ───────── page 3 / 4 content ───────── */
@@ -293,12 +474,12 @@ export default function QuotationDocket({
       </>,
     ],
     [
-      'Goods & Services Tax (GST) and statutory pass-through',
+      'Goods & Services Tax (GST)',
       <>
         (a) If the Client is a corporate or registered entity, GST liability shall be governed in accordance with
         Notification No. 29/2018-CT(R) under Section 9(3) of the CGST Act (Reverse Charge Mechanism).
         <br />
-        (b) If the Client is an unregistered entity, society, or individual, GST @ 18% shall be charged on the
+        (b) If the Client is an unregistered entity, trust, society or individual, GST @ 18% shall be charged on the
         Agency invoice and discharged directly by the Agency.
       </>,
     ],
@@ -306,486 +487,546 @@ export default function QuotationDocket({
       'Labour law revisions & wage indexation',
       <>
         The rates submitted are pegged to current Madhya Pradesh minimum wage notifications. Any future statutory
-        escalation in basic wages, dearness allowance (VDA), EPF, or ESIC limits notified by the Government of
-        Madhya Pradesh or the Central Labour Commissioner shall be passed on with arrears from the effective
-        notification date.
+        escalation in basic wages, dearness allowance (VDA), EPF or ESIC limits notified by the Government of Madhya
+        Pradesh or the Central Labour Commissioner shall be passed on with arrears from the effective notification
+        date.
       </>,
     ],
     [
       'Post manning, discipline & immediate replacements',
       <>
-        The Agency shall ensure 100% attendance coverage across all contracted posts. In the event of illness,
-        leave, or absenteeism, relief personnel shall be deployed immediately. If any staff member is found
-        unsuitable or negligent, the Agency shall provide a replacement within 24 hours of written or verbal
-        notice from the Client.
+        The Agency shall ensure 100% attendance coverage across all contracted posts. In the event of illness, leave
+        or absenteeism, relief personnel shall be deployed immediately. If any staff member is found unsuitable or
+        negligent, the Agency shall provide a replacement within 24 hours of written or verbal notice from the
+        Client.
       </>,
     ],
     [
       'Non-solicitation & anti-poaching',
       <>
-        The Client covenants not to directly or indirectly solicit, recruit, hire, or contract any security guard,
-        supervisor, or housekeeping personnel deployed by the Agency during the contract term and for a period of
-        twelve (12) months following termination. Violation of this covenant shall attract an administrative
-        placement penalty equal to three months of gross billing per personnel.
+        The Client covenants not to directly or indirectly solicit, recruit, hire or contract any {personnelNoun}{' '}
+        deployed by the Agency during the contract term and for twelve (12) months following termination. Violation
+        shall attract an administrative placement penalty equal to three months of gross billing per personnel.
       </>,
     ],
     [
-      'Tenure, notice period & termination',
+      'Tenure, termination & jurisdiction',
       <>
         The contract shall remain valid for an initial term of one (1) year. Either party may terminate this
-        agreement by serving thirty (30) days prior written notice, or payment of one month billing in lieu
-        thereof, subject to clearance of all outstanding dues.
+        agreement by serving thirty (30) days prior written notice, or payment of one month billing in lieu thereof,
+        subject to clearance of all outstanding dues. Governed under the jurisdiction of the High Court, Indore
+        (M.P.).
       </>,
     ],
   ];
 
-  const scopes: { icon: React.ElementType; title: string; points: string[] }[] = [
+  const allScopes: { show: boolean; title: string; points: string[] }[] = [
     {
-      icon: ShieldCheck,
-      title: 'A. Static physical guarding',
+      show: hasGuard || hasArmed,
+      title: 'Static physical guarding',
       points: [
         'Entry and exit gate access control with visitor recording.',
-        'Vehicle movement logging with chassis and material inward/outward passes.',
+        'Vehicle movement logging with material inward/outward passes.',
         'Key registry maintenance and after-hours locking audits.',
-        'Perimeter fence checking and prevention of unauthorized trespassing.',
+        'Perimeter checking and prevention of unauthorised trespassing.',
       ],
     },
     {
-      icon: Award,
-      title: 'B. Armed escort & gunmen duty',
+      show: hasArmed,
+      title: 'Armed escort & gunmen duty',
       points: [
         'Ex-servicemen and licensed armed guards with certified 12 Bore / .32 weapons.',
-        'Cash-in-transit, bullion, and executive VIP escort protection.',
+        'Cash-in-transit, bullion and executive VIP escort protection.',
         'Valid district weapon permits verified under police jurisdiction.',
         'Strict firearms safety protocols and physical vigilance drills.',
       ],
     },
     {
-      icon: Building,
-      title: 'C. Mechanized housekeeping & sanitation',
+      show: hasHousekeeping,
+      title: 'Mechanized housekeeping & sanitation',
       points: [
-        'Floor scrubbing, washroom sanitation, and garbage disposal routines.',
+        'Floor scrubbing, washroom sanitation and garbage disposal routines.',
         'Eco-friendly chemicals (Taski/Diversey equivalent) with trained janitors.',
-        'Dusting of cabins, workstations, glass facades, and common corridors.',
+        'Dusting of cabins, workstations, glass facades and common corridors.',
         'Daily inspection checklists signed by on-site facility supervisors.',
       ],
     },
     {
-      icon: FileCheck,
-      title: 'D. Emergency response & fire safety',
+      show: true,
+      title: 'Emergency response & fire safety',
       points: [
         'First-response fire extinguisher operation during sudden outbreak.',
         'Disaster evacuation coordination and crowd containment.',
-        'Immediate incident escalation to central emergency control desk.',
+        'Immediate incident escalation to the central emergency control desk.',
         'Quarterly security mock drills in coordination with client management.',
       ],
     },
   ];
+  const visibleScopes = FILTER_SCOPE_BY_SERVICE ? allScopes.filter((s) => s.show) : allScopes;
+  const scopes = visibleScopes.map((s, i) => ({ ...s, title: `${String.fromCharCode(65 + i)}. ${s.title}` }));
 
-  return (
-    <div className={containerClass}>
-      {/* PAGE 1: TRANSMITTAL */}
-      {pageNo === 1 && (
-        <>
-          <div className="space-y-3.5">
-            {renderHeader()}
-            {renderClientBlock('Quotation submitted to', 'Proposal date', docDate)}
+  // With two scope blocks the credentials table fits under them on page 4 (as in the PDF);
+  // with more blocks it moves to the acceptance page so nothing overflows the A4 sheet.
+  const credentialsOnPage4 = scopes.length <= 2;
 
-            <div className="rounded-md border border-red-200 bg-red-50/60 px-3 py-2 text-[12px] text-slate-900">
-              <span className="mr-1 font-semibold text-red-800">Subject:</span>
-              <span className="font-medium">{proposalSubject}</span>
+  /* ───────── reusable page sections ───────── */
+
+  const renderCredentials = (asPageTitle: boolean) => (
+    <div className="space-y-3.5">
+      {asPageTitle ? (
+        <PageTitle title="Statutory Registrations & Corporate Credentials" />
+      ) : (
+        <SectionTitle>Statutory registrations &amp; corporate credentials</SectionTitle>
+      )}
+      <div className="overflow-hidden border border-[#ecdcae]">
+        <table className="w-full border-collapse text-left text-[13px]">
+          <thead className="bg-[#7b1017] text-white">
+            <tr>
+              <th className="w-12 px-4 py-2.5 text-center font-bold">#</th>
+              <th className="px-4 py-2.5 font-bold">Registration / licence</th>
+              <th className="px-4 py-2.5 text-right font-bold">Number</th>
+            </tr>
+          </thead>
+          <tbody>
+            {registrations.map(([label, value], idx) => (
+              <tr key={label} className={idx % 2 === 1 ? 'bg-[#fdf6e4]' : 'bg-white'}>
+                <td className="border-b border-[#f1e6c4] px-4 py-2 text-center">{idx + 1}</td>
+                <td className="border-b border-[#f1e6c4] px-4 py-2">{label}</td>
+                <td className="border-b border-[#f1e6c4] px-4 py-2 text-right font-bold text-[#1f1a17]">{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  const renderAcceptance = (asPageTitle: boolean) => {
+    const sealNode =
+      company.sealImage && isApproved ? (
+        <img src={company.sealImage} alt="Official seal" className="max-h-[88px] max-w-[170px] object-contain" />
+      ) : mode === 'screen' ? (
+        <span className="rounded border border-dashed border-slate-300 px-3 py-2 text-[10.5px] text-slate-400">
+          {isApproved ? 'Official stamp' : 'Pending authorisation'}
+        </span>
+      ) : null;
+
+    const summary: [string, string][] = [
+      ['Reference', docRef],
+      ['Quotation date', docDate],
+      ['Valid till', addDaysLabel(docDate, validityDays)],
+      ['Monthly total (incl. GST)', formatINR(round2(grandTotal + gstAmount))],
+    ];
+
+    return (
+      <div className="space-y-5">
+        {asPageTitle ? (
+          <PageTitle title="Client Acceptance & Deployment Work Order" />
+        ) : (
+          <SectionTitle>Client acceptance &amp; deployment work order</SectionTitle>
+        )}
+
+        <p className="text-justify text-[14px] leading-[1.65] text-[#2b2b2b]">
+          We, the undersigned authorised authority for <strong>{docClientName || 'the client'}</strong>, hereby accept
+          the rates, terms and conditions set forth in this quotation (Ref: {docRef}) and authorise{' '}
+          <strong>{company.companyName}</strong> to proceed with deployment of{' '}
+          {serviceLabels.length ? `${serviceLabels.join(', ')} services` : 'manpower services'} at our establishment.
+        </p>
+
+        <div className="grid grid-cols-4 border border-[#ecdcae] bg-[#fdf6e4]">
+          {summary.map(([label, value], i) => (
+            <div key={label} className={`min-w-0 px-4 py-3 ${i > 0 ? 'border-l border-[#ecdcae]' : ''}`}>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-[#6d625a]">{label}</p>
+              <p className="mt-1 break-words text-[13px] font-bold text-[#2b2b2b]">{value}</p>
             </div>
+          ))}
+        </div>
 
-            <div className="space-y-3.5 pt-0.5 text-[12.5px] leading-relaxed text-slate-800">
-              <p className="text-justify">
-                <strong>Respected Sir / Madam,</strong>
-                <br />
-                With reference to your commercial inquiry and our physical inspection visit regarding the provision
-                of specialized security guarding, premises surveillance, and facility housekeeping manpower,{' '}
-                <strong>{company.companyName}</strong> is pleased to submit our comprehensive formal proposal and
-                certified schedule of rates for your administrative review.
-              </p>
-
-              <div className="space-y-1.5">
-                <SectionTitle>1. Statutory accreditations &amp; regulatory standing</SectionTitle>
-                <ul className="list-disc space-y-1 pl-5 text-[12px] leading-normal text-slate-700">
-                  <li>
-                    Formally licensed across Madhya Pradesh under the{' '}
-                    <strong>Private Security Agencies (Regulation) Act, 2005 (PSARA MP)</strong>.
-                  </li>
-                  <li>
-                    100% compliant statutory infrastructure with dedicated monthly remittances under{' '}
-                    <strong>EPF, ESIC, Labour Welfare Fund (LWF) &amp; Professional Tax</strong>.
-                  </li>
-                  <li>
-                    All deployed security personnel undergo mandatory police character verification, biometric
-                    background documentation, and rigorous pre-induction physical fitness drills.
-                  </li>
-                </ul>
-              </div>
-
-              <div className="space-y-1.5">
-                <SectionTitle>2. Operational command &amp; supervisory oversight</SectionTitle>
-                <ul className="list-disc space-y-1 pl-5 text-[12px] leading-normal text-slate-700">
-                  <li>
-                    <strong>Dedicated 24/7 flying patrol squad:</strong> regular unannounced day and night surprise
-                    inspections conducted by Senior Field Officers across Indore, Ujjain, Pithampur, and MP.
-                  </li>
-                  <li>
-                    <strong>Central escalation desk:</strong> 24-hour rapid communication bridge with local police
-                    stations, fire emergency services, and medical first-responders.
-                  </li>
-                  <li>
-                    <strong>Turnout standards:</strong> crisp ceremonial company uniforms equipped with badges,
-                    whistles, lanyards, high-visibility night batons, and formal duty log registers.
-                  </li>
-                </ul>
-              </div>
-
-              <div className="space-y-1">
-                <SectionTitle>3. Executive guarantee</SectionTitle>
-                <p className="text-justify text-[12px] text-slate-700">
-                  We guarantee that upon acceptance, seamless deployment will be mobilized within 24 to 48 hours
-                  without operational delay, backed by experienced relievers to ensure 100% post occupancy at all
-                  times.
-                </p>
-              </div>
-
-              <p className="pt-1 text-justify text-[12px] font-medium text-slate-800">
-                We assure you of the highest standards of vigilance, discipline, and integrity at your esteemed
-                premises.
-              </p>
+        <div className="grid grid-cols-2 gap-14 pt-6">
+          <div>
+            <div className="h-[96px]" />
+            <div className="border-t border-[#2b2b2b] pt-2 text-center">
+              <p className="text-[13px] font-bold text-[#7b1017]">Authorised signatory &amp; stamp</p>
+              <p className="mt-0.5 text-[12px] text-[#6d625a]">For {docClientName || 'client establishment'}</p>
+              <p className="mt-3 text-[12px] text-[#6d625a]">Date: ____________________</p>
             </div>
           </div>
 
-          {renderFooter(
-            1,
-            <>
-              <p className="text-[10.5px] font-semibold text-slate-900">Protection &bull; Security &bull; Facility management</p>
-              <p className="text-[11px] font-semibold text-red-700">संरक्षण एवं सुरक्षा</p>
-            </>,
-            'Managing Director'
-          )}
+          <div>
+            <div className="flex h-[96px] items-end justify-center pb-1">{sealNode}</div>
+            <div className="border-t border-[#2b2b2b] pt-2 text-center">
+              <p className="text-[13px] font-bold text-[#7b1017]">For {company.companyName}</p>
+              <p className="mt-0.5 text-[12px] text-[#6d625a]">{company.directorName}, Managing Director</p>
+              <p className="mt-3 text-[12px] text-[#6d625a]">Date: {docDate}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const stats: [string, string][] = [
+    ['PSARA', 'Licensed in Madhya Pradesh'],
+    ['24–48 hrs', 'Deployment after acceptance'],
+    ['100%', 'Post occupancy with relievers'],
+    ['24 × 7', 'Helpline & flying patrol'],
+  ];
+
+  const pageBody = 'flex-1 px-[56px] pb-5 pt-6';
+
+  return (
+    <div className={containerClass} style={containerStyle}>
+      {/* PAGE 1: TRANSMITTAL */}
+      {pageNo === 1 && (
+        <>
+          {renderHeader()}
+          <div className={`${pageBody} space-y-4`}>
+            {/* title banner */}
+            <div className="flex items-center justify-between gap-4 bg-[#7b1017] px-6 py-4">
+              <h2 className="text-[30px] font-bold leading-none tracking-wide text-white">QUOTATION</h2>
+              <p className="text-right text-[14.5px] font-bold leading-tight text-[#f3d27a]">{serviceBanner}</p>
+            </div>
+
+            {/* client + document details */}
+            <div className="grid grid-cols-[1.15fr_1fr] border border-[#ecdcae] bg-[#fdf6e4]">
+              <div className="flex min-w-0 flex-col justify-between gap-3 p-4">
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#6d625a]">
+                    Quotation submitted to
+                  </p>
+                  <p className="mt-1 text-[19px] font-bold uppercase leading-tight text-[#7b1017]">
+                    {docClientName || 'Valued client'}
+                  </p>
+                </div>
+                <p className="text-[12.5px] text-[#6d625a]">Address: {docClientAddress || 'Indore, Madhya Pradesh'}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-l border-[#ecdcae] p-4">
+                {(
+                  [
+                    ['Date', docDate],
+                    ['Valid till', addDaysLabel(docDate, validityDays)],
+                    ['Reference', docRef],
+                    ['Subject', proposalSubject],
+                  ] as [string, string][]
+                ).map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#6d625a]">{label}</p>
+                    <p className="mt-0.5 break-words text-[13.5px] font-bold leading-snug text-[#2b2b2b]">{value}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* greeting */}
+            <div className="text-[13.5px] leading-[1.55] text-[#2b2b2b]">
+              <p className="font-bold">Respected Sir / Madam,</p>
+              <p className="mt-1.5 text-justify">
+                With reference to your inquiry regarding the provision of {serviceNoun} services at{' '}
+                {docClientAddress || 'your premises'}, <strong>{company.companyName}</strong> is pleased to submit its
+                formal quotation and schedule of rates for your kind consideration.
+              </p>
+            </div>
+
+            {/* key figures */}
+            <div className="grid grid-cols-4 border border-[#ecdcae] border-t-[3px] border-t-[#c9921b] bg-white">
+              {stats.map(([value, label], i) => (
+                <div key={value} className={`px-2 py-3 text-center ${i > 0 ? 'border-l border-[#ecdcae]' : ''}`}>
+                  <p className="text-[21px] font-bold leading-none text-[#c8161d]">{value}</p>
+                  <p className="mt-1.5 text-[11.5px] leading-tight text-[#6d625a]">{label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <SectionTitle>1. Statutory accreditations &amp; regulatory standing</SectionTitle>
+              <ul className="list-disc space-y-1.5 pl-9 pr-1 text-justify text-[13.5px] leading-[1.5] marker:text-[#2b2b2b]">
+                <li>
+                  Formally licensed in Madhya Pradesh under the{' '}
+                  <strong>Private Security Agencies (Regulation) Act, 2005 (PSARA MP)</strong>.
+                </li>
+                <li>
+                  100% compliant statutory infrastructure with monthly remittances under{' '}
+                  <strong>EPF, ESIC, Labour Welfare Fund (LWF) &amp; Professional Tax</strong>.
+                </li>
+                <li>
+                  All deployed security personnel undergo police character verification, background documentation and
+                  pre-induction physical fitness drills.
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <SectionTitle>2. Operational command &amp; supervisory oversight</SectionTitle>
+              <ul className="list-disc space-y-1.5 pl-9 pr-1 text-justify text-[13.5px] leading-[1.5] marker:text-[#2b2b2b]">
+                <li>
+                  <strong>Flying patrol squad:</strong> regular unannounced day and night inspections conducted by
+                  Senior Field Officers.
+                </li>
+                <li>
+                  <strong>Central escalation desk:</strong> 24-hour communication bridge with local police stations,
+                  fire emergency services and medical first-responders.
+                </li>
+                <li>
+                  <strong>Turnout standards:</strong> company uniform with badge, whistle, lanyard, high-visibility
+                  night baton and formal duty log registers.
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <SectionTitle>3. Executive guarantee</SectionTitle>
+              <p className="pl-1 text-justify text-[13.5px] leading-[1.55]">
+                Upon acceptance, deployment will be mobilised within 24 to 48 hours without operational delay, backed
+                by experienced relievers to ensure 100% post occupancy at all times. We assure you of the highest
+                standards of vigilance, discipline and integrity at your esteemed premises.
+              </p>
+            </div>
+          </div>
+          {renderFooter(1)}
         </>
       )}
 
       {/* PAGE 2: RATE SHEET */}
       {pageNo === 2 && (
         <>
-          <div className="space-y-3">
-            {renderHeader()}
-            {renderClientBlock('Quotation prepared for', 'Docket ref', docRef)}
+          {renderHeader()}
+          <div className={`${pageBody} space-y-4`}>
+            <PageTitle title="Schedule of Rates" subtitle={wageBasisNote} />
 
-            {billingModel === 'COMPLIANCE' ? (
-              <div className="w-full overflow-hidden rounded-md border border-slate-300">
-                <table className="w-full border-collapse text-left text-[11px]">
-                  <thead className="bg-slate-100 text-slate-800">
-                    <tr>
-                      <th className={`${th} w-8 text-center`}>#</th>
-                      <th className={th}>Wage structure (M.P. PSARA)</th>
-                      <th className={`${th} w-20 text-center`}>Rate</th>
-                      {activeChosenServices.map((s: any, idx: number) => (
-                        <th key={idx} className={`${th} text-right`}>
+            <p className="text-[13px] text-[#2b2b2b]">
+              Service: <strong>{serviceLine}</strong> &nbsp;|&nbsp; Posts: <strong>{totalPosts}</strong> &nbsp;|&nbsp;
+              Premises: {docClientAddress || 'Indore, Madhya Pradesh'}
+            </p>
+
+            <div className="overflow-hidden border border-[#ecdcae]">
+              <table className={`w-full border-collapse text-left ${tText}`}>
+                <thead className="bg-[#7b1017] text-white">
+                  <tr>
+                    <th className={`${cellPad} w-12 text-center font-bold`}>#</th>
+                    <th className={`${cellPad} font-bold`}>Particulars</th>
+                    {lines.length === 1 ? (
+                      <th className={`${cellPad} text-right font-bold`}>Monthly amount (per post)</th>
+                    ) : (
+                      activeChosenServices.map((s: any, idx: number) => (
+                        <th key={idx} className={`${cellPad} text-right font-bold`}>
                           {s.label}
-                          <span className="block text-[10px] font-normal text-slate-500">
-                            {shiftLabel(s.shift)}
-                          </span>
+                          <span className="block text-[10.5px] font-normal text-white/80">{shiftLabel(s.shift)}</span>
                         </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="text-slate-800">
-                    {complianceRows.map((r) => (
-                      <tr key={r.sr} className={r.emphasis ? 'bg-slate-50 font-semibold' : ''}>
-                        <td className={`${td} text-center`}>{r.sr}</td>
-                        <td className={td}>{r.label}</td>
-                        <td className={`${td} text-center text-[10.5px]`}>{r.benchmark}</td>
-                        {lines.map((l, idx) => (
-                          <td key={idx} className={`${td} text-right tabular-nums`}>
-                            {formatINR(r.value(l))}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                    <tr className="bg-red-800 text-white">
-                      <td className="px-2.5 py-2.5 text-center font-semibold">9</td>
-                      <td className="px-2.5 py-2.5 font-semibold">Cost to company (per head / month)</td>
-                      <td className="px-2.5 py-2.5 text-center text-[10.5px]">Total</td>
+                      ))
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {breakdownRows.map((r, i) => (
+                    <tr key={r.label} className={r.emphasis ? 'bg-[#fdf6e4] font-bold' : 'bg-white'}>
+                      <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>{rowNumbers[i]}</td>
+                      <td className={`${cellPad} border-b border-[#f1e6c4]`}>{r.label}</td>
                       {lines.map((l, idx) => (
-                        <td key={idx} className="px-2.5 py-2.5 text-right text-[13px] font-bold tabular-nums">
-                          {formatINR(l.total)}
+                        <td key={idx} className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
+                          {formatINR(r.value(l))}
                         </td>
                       ))}
                     </tr>
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="w-full">
-                <div className="overflow-hidden rounded-md border border-slate-300">
-                  <table className="w-full border-collapse text-left text-[12px]">
-                    <thead className="bg-slate-100 text-slate-800">
+                  ))}
+
+                  <tr className="bg-[#7b1017] text-white">
+                    <td
+                      colSpan={2}
+                      className={`${cellPad} border-t-[3px] border-[#c9921b] text-[12.5px] font-bold uppercase tracking-wide text-[#f3d27a]`}
+                    >
+                      Total monthly billing (excl. GST){showRoleSummary ? ' – per head' : ''}
+                    </td>
+                    {lines.map((l, idx) => (
+                      <td
+                        key={idx}
+                        className={`${cellPad} border-t-[3px] border-[#c9921b] text-right font-bold tabular-nums ${
+                          dense ? 'text-[19px]' : 'text-[25px]'
+                        }`}
+                      >
+                        {formatINR(l.total)}
+                      </td>
+                    ))}
+                  </tr>
+
+                  {!showRoleSummary && (
+                    <>
+                      <tr className="bg-white">
+                        <td colSpan={2} className={`${cellPad} border-b border-[#f1e6c4]`}>
+                          GST @ 18% (charged extra as per statutory laws)
+                        </td>
+                        {lines.map((l, idx) => (
+                          <td key={idx} className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
+                            {formatINR(round2(l.total * 0.18))}
+                          </td>
+                        ))}
+                      </tr>
+                      <tr className="bg-[#fbeceb] font-bold">
+                        <td colSpan={2} className={cellPad}>
+                          Indicative monthly total including GST
+                        </td>
+                        {lines.map((l, idx) => (
+                          <td key={idx} className={`${cellPad} text-right tabular-nums`}>
+                            {formatINR(round2(l.total + round2(l.total * 0.18)))}
+                          </td>
+                        ))}
+                      </tr>
+                    </>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="px-0.5 text-[11.5px] text-[#6d625a]">
+              <span className="font-bold text-[#7b1017]">Rate includes:</span> {rateBasisParts.join(' + ')}.
+            </p>
+
+            {showRoleSummary && (
+              <>
+                <div className="overflow-hidden border border-[#ecdcae]">
+                  <table className={`w-full border-collapse text-left ${tText}`}>
+                    <thead className="bg-[#7b1017] text-white">
                       <tr>
-                        <th className={th}>Service role</th>
-                        <th className={`${th} text-center`}>Shift</th>
-                        <th className={`${th} text-center`}>Posts</th>
-                        <th className={`${th} text-right`}>Rate per head</th>
-                        <th className={`${th} text-right`}>Monthly amount</th>
+                        <th className={`${cellPad} font-bold`}>Service role</th>
+                        <th className={`${cellPad} text-center font-bold`}>Shift</th>
+                        <th className={`${cellPad} text-center font-bold`}>Posts</th>
+                        <th className={`${cellPad} text-right font-bold`}>Rate per head</th>
+                        <th className={`${cellPad} text-right font-bold`}>Monthly amount</th>
                       </tr>
                     </thead>
-                    <tbody className="text-slate-800">
-                      {activeChosenServices.map((service: any, idx: number) => (
-                        <tr key={idx}>
-                          <td className={`${td} py-2.5 font-semibold text-slate-900`}>{service.label}</td>
-                          <td className={`${td} py-2.5 text-center`}>
-                            {service.shift === '12_HOURS' ? '12 hours (continuous)' : '8 hours (continuous)'}
-                          </td>
-                          <td className={`${td} py-2.5 text-center`}>
-                            {service.count} {service.count === 1 ? 'post' : 'posts'}
-                          </td>
-                          <td className={`${td} py-2.5 text-right tabular-nums`}>
-                            {formatINR(service.perHeadRate)}
-                          </td>
-                          <td className={`${td} py-2.5 text-right font-semibold tabular-nums text-slate-900`}>
-                            {formatINR(service.lineTotal)}
-                          </td>
-                        </tr>
-                      ))}
+                    <tbody>
+                      {activeChosenServices.map((service: any, idx: number) => {
+                        const posts = num(service.count, 1) || 1;
+                        return (
+                          <tr key={idx} className={idx % 2 === 1 ? 'bg-[#fdf6e4]' : 'bg-white'}>
+                            <td className={`${cellPad} border-b border-[#f1e6c4] font-bold`}>{service.label}</td>
+                            <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>
+                              {service.shift === '12_HOURS' ? '12 hours (continuous)' : '8 hours (continuous)'}
+                            </td>
+                            <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>
+                              {posts} {posts === 1 ? 'post' : 'posts'}
+                            </td>
+                            <td className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
+                              {formatINR(lines[idx].total)}
+                            </td>
+                            <td className={`${cellPad} border-b border-[#f1e6c4] text-right font-bold tabular-nums`}>
+                              {formatINR(round2(lines[idx].total * posts))}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
-                {(() => {
-                  const label = getFlatInclusionsLabel();
-                  if (!label) return null;
-                  return (
-                    <p className="mt-1.5 px-1 text-[10px] text-slate-600">
-                      <span className="font-semibold text-red-800">Rate basis:</span> the consolidated rate per
-                      head is formulated as [{label}].
+                <div className="flex items-center justify-between gap-4 border border-[#ecdcae] border-l-[5px] border-l-[#c9921b] bg-[#fdf6e4] px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-bold text-[#7b1017]">
+                      Total deployment: {activeChosenServices.map((s: any) => `${num(s.count, 1) || 1} ${s.label}`).join(', ')}
                     </p>
-                  );
-                })()}
-              </div>
+                    <p className="mt-0.5 text-[11px] text-[#6d625a]">
+                      GST @ 18%: {formatINR(gstAmount)} (charged extra as per statutory laws) &nbsp;|&nbsp; Indicative
+                      total incl. GST: {formatINR(round2(grandTotal + gstAmount))}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#6d625a]">
+                      Total monthly billing (excl. GST)
+                    </p>
+                    <p className="whitespace-nowrap text-[22px] font-bold tabular-nums text-[#7b1017]">
+                      {formatINR(grandTotal)}
+                    </p>
+                  </div>
+                </div>
+              </>
             )}
 
-            <div className="flex items-center justify-between gap-4 rounded-md border border-red-200 bg-red-50/60 p-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-red-950">
-                  Total deployment: {activeChosenServices.map((s: any) => `${s.count} ${s.label}`).join(', ')}
-                </p>
-                <p className="mt-0.5 text-[10px] text-red-800">
-                  GST @ 18% is charged extra on the total monthly billing, as per statutory laws.
-                </p>
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="text-[10px] text-slate-500">Total monthly billing</p>
-                <p className="whitespace-nowrap text-[18px] font-bold tabular-nums text-slate-900">
-                  {formatINR(grandTotal)}
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-1 pt-0.5 text-[10.5px] leading-normal text-slate-700">
-              <h4 className="border-b border-slate-200 pb-0.5 text-[11px] font-semibold text-slate-900">
-                Primary terms of engagement
-              </h4>
-              <ol className="list-decimal space-y-0.5 pl-4">
-                <li>Rates apply on a continuous 30/31 days monthly cycle per post deployed.</li>
-                <li>
-                  Offer valid for <strong>{validityDays} calendar days</strong> from the date of issue.
-                </li>
-                <li>
-                  Monthly certified invoices are payable within <strong>{paymentTermsDays} calendar days</strong>.
-                </li>
-                <li>
-                  <strong>GST @ 18% extra</strong> as applicable under prevailing tax statutes (Direct / RCM).
-                </li>
-                <li>
-                  Direct recruitment or hiring of deployed staff is prohibited without official clearance and
-                  payment of placement compensation.
-                </li>
-                <li>
-                  <strong>Gender rate parity:</strong> Male Security Guard and Female (Lady) Security Guard
-                  deployments carry identical rates with zero commercial variation.
-                </li>
+            <div className="space-y-2 pt-1">
+              <SectionTitle>Primary terms of engagement</SectionTitle>
+              <ol className={`space-y-1.5 pl-1 leading-[1.5] ${termsText}`}>
+                {engagementTerms.map((t, i) => (
+                  <li key={i} className="flex gap-3">
+                    <span className="w-3 shrink-0 text-right font-bold text-[#c8161d]">{i + 1}</span>
+                    <span className="min-w-0 flex-1 text-justify">{t}</span>
+                  </li>
+                ))}
               </ol>
             </div>
           </div>
-
-          {renderFooter(
-            2,
-            <>
-              <p className="text-[10.5px] font-semibold text-slate-900">PSA licence: {company.psaraLicense}</p>
-              <p className="text-[10px]">GSTIN: {company.gstNumber}</p>
-            </>,
-            'Managing Director'
-          )}
+          {renderFooter(2)}
         </>
       )}
 
       {/* PAGE 3: TERMS */}
       {pageNo === 3 && (
         <>
-          <div className="space-y-3">
-            {renderHeader()}
-
-            <div className="space-y-2.5 text-[11.5px] leading-relaxed text-slate-800">
-              <h3 className="border-b border-red-200 pb-1 text-[14px] font-semibold text-red-800">
-                Operational terms &amp; commercial covenants
-              </h3>
-
+          {renderHeader()}
+          <div className={`${pageBody} space-y-4`}>
+            <PageTitle title="Operational Terms & Commercial Covenants" />
+            <div className="space-y-3">
               {covenants.map(([title, body], i) => (
-                <div key={title} className="rounded-md border border-slate-200 bg-slate-50/60 p-2.5">
-                  <h4 className="text-[11.5px] font-semibold text-slate-900">
+                <div key={title} className="border border-[#ecdcae] border-l-[5px] border-l-[#c9921b] bg-[#fdf6e4] px-4 py-3">
+                  <h4 className="text-[14px] font-bold text-[#7b1017]">
                     {i + 1}. {title}
                   </h4>
-                  <p className="mt-0.5 text-justify leading-normal text-slate-700">{body}</p>
+                  <p className="mt-1 text-justify text-[13px] leading-[1.55] text-[#2b2b2b]">{body}</p>
                 </div>
               ))}
             </div>
           </div>
-
-          {renderFooter(
-            3,
-            <>
-              <p className="text-[10.5px] font-semibold text-slate-900">PSARA MP commercial framework</p>
-              <p className="text-[10px] text-slate-500">Governed under the jurisdiction of the High Court, Indore (M.P.)</p>
-            </>,
-            'Authorised Signatory'
-          )}
+          {renderFooter(3)}
         </>
       )}
 
-      {/* PAGE 4: SCOPE */}
+      {/* PAGE 4: SCOPE (+ credentials when there is room) */}
       {pageNo === 4 && (
         <>
-          <div className="space-y-3.5">
-            {renderHeader()}
+          {renderHeader()}
+          <div className={`${pageBody} space-y-5`}>
+            <PageTitle title="Scope of Services & Guarding Protocols" />
 
-            <div className="space-y-3 text-[12px] leading-relaxed text-slate-800">
-              <h3 className="border-b border-red-200 pb-1 text-[14px] font-semibold text-red-800">
-                Scope of services &amp; guarding protocols
-              </h3>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {scopes.map(({ icon: Icon, title, points }) => (
-                  <div key={title} className="space-y-1.5 rounded-md border border-slate-200 bg-slate-50/60 p-3">
-                    <div className="flex items-center gap-2 text-[12px] font-semibold text-slate-900">
-                      <Icon size={16} className="text-red-700" />
-                      <span>{title}</span>
-                    </div>
-                    <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-slate-700">
-                      {points.map((p) => (
-                        <li key={p}>{p}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-2 space-y-1 rounded-md border border-red-200 bg-red-50/50 p-4 text-center">
-                <h4 className="text-[11px] font-semibold text-red-800">Quality policy &amp; directorial commitment</h4>
-                <p className="text-[13px] font-medium leading-snug text-slate-900">
-                  &ldquo;To deliver an impregnable first line of defence through honesty, physical discipline,
-                  vigilant supervision, and 100% statutory integrity.&rdquo;
-                </p>
-                <p className="pt-1 text-[11px] text-slate-600">
-                  &mdash; {company.directorName}, Managing Director
-                </p>
-              </div>
+            <div className="grid grid-cols-2 border border-[#ecdcae] border-t-[3px] border-t-[#c8161d] bg-[#fdf6e4]">
+              {scopes.map(({ title, points }, i) => (
+                <div
+                  key={title}
+                  className={`px-4 py-3.5 ${i % 2 === 1 ? 'border-l border-[#ecdcae]' : ''} ${
+                    i >= 2 ? 'border-t border-[#ecdcae]' : ''
+                  }`}
+                >
+                  <h4 className="text-[14.5px] font-bold text-[#7b1017]">{title}</h4>
+                  <ul className="mt-2 list-disc space-y-1.5 pl-5 text-justify text-[13px] leading-[1.45] marker:text-[#2b2b2b]">
+                    {points.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </div>
-          </div>
 
-          {renderFooter(
-            4,
-            <>
-              <p className="text-[10.5px] font-semibold text-slate-900">Service commitment &bull; Quality management</p>
-              <p className="text-[10px] text-slate-500">Vigilance &amp; central escalation protocol</p>
-            </>,
-            'Authorised Signatory',
-            true
-          )}
+            <div className="border-t-[3px] border-[#c9921b] bg-[#7b1017] px-8 py-5 text-center">
+              <p className="text-[16px] italic leading-snug text-white">
+                &ldquo;To deliver an impregnable first line of defence through honesty, physical discipline, vigilant
+                supervision, and 100% statutory integrity.&rdquo;
+              </p>
+              <p className="mt-2 text-[13px] font-bold italic text-[#f3d27a]">
+                &mdash; {company.directorName}, Managing Director
+              </p>
+            </div>
+
+            {credentialsOnPage4 && renderCredentials(false)}
+          </div>
+          {renderFooter(4)}
         </>
       )}
 
-      {/* PAGE 5: CREDENTIALS & ACCEPTANCE */}
+      {/* PAGE 5: ACCEPTANCE (+ credentials when page 4 is full) */}
       {pageNo === 5 && (
         <>
-          <div className="space-y-3.5">
-            {renderHeader()}
-
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 border-b border-red-200 pb-1">
-                <ShieldCheck size={18} className="text-red-800" />
-                <h3 className="text-[14px] font-semibold text-red-800">
-                  Statutory registrations &amp; corporate credentials
-                </h3>
-              </div>
-
-              <div className="overflow-hidden rounded-md border border-slate-300">
-                <table className="w-full border-collapse text-left text-[11.5px]">
-                  <thead className="bg-slate-100 text-slate-800">
-                    <tr>
-                      <th className={`${th} w-10 text-center`}>#</th>
-                      <th className={th}>Registration / licence</th>
-                      <th className={`${th} text-right`}>Number</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {registrations.map(([label, value], idx) => (
-                      <tr key={label} className={idx % 2 === 1 ? 'bg-slate-50/70' : ''}>
-                        <td className={`${td} text-center`}>{idx + 1}</td>
-                        <td className={`${td} text-slate-800`}>{label}</td>
-                        <td className={`${td} text-right font-semibold text-slate-900`}>{value}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="mt-3 space-y-2 rounded-md border border-dashed border-slate-400 bg-slate-50/60 p-3.5">
-                <div className="flex items-center justify-between border-b border-slate-300 pb-1">
-                  <span className="text-[12px] font-semibold text-slate-900">
-                    Client acceptance &amp; deployment work order
-                  </span>
-                  <span className="text-[10px] text-slate-500">Ref: {docRef}</span>
-                </div>
-                <p className="text-justify text-[11px] leading-normal text-slate-700">
-                  We, the undersigned authorised authority for <strong>{docClientName || 'the client'}</strong>,
-                  hereby accept the rates, terms, and conditions set forth in this {TOTAL_PAGES}-page commercial
-                  docket and authorise <strong>{company.companyName}</strong> to proceed with deployment at our
-                  establishment.
-                </p>
-
-                <div className="grid grid-cols-2 gap-8 pb-1 pt-8">
-                  <div className="text-center">
-                    <div className="border-t border-slate-800 pt-1">
-                      <span className="block text-[11px] font-semibold text-slate-900">Authorised signatory &amp; stamp</span>
-                      <span className="block text-[10px] text-slate-500">For {docClientName || 'client establishment'}</span>
-                      <span className="mt-0.5 block text-[10px] text-slate-400">Date: ____________________</span>
-                    </div>
-                  </div>
-
-                  <div className="text-center">
-                    <div className="border-t border-slate-800 pt-1">
-                      <span className="block text-[11px] font-semibold text-slate-900">For {company.companyName}</span>
-                      <span className="block text-[10px] text-slate-500">{company.directorName}, Managing Director</span>
-                      <span className="mt-0.5 block text-[10px] text-slate-400">Date: {docDate}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+          {renderHeader()}
+          <div className={`${pageBody} space-y-7`}>
+            {!credentialsOnPage4 && renderCredentials(true)}
+            {renderAcceptance(credentialsOnPage4)}
           </div>
-
-          {renderFooter(
-            5,
-            <>
-              <p className="text-[10.5px] font-semibold text-slate-900">Certified statutory registrations</p>
-              <p className="text-[10px] text-red-700">Government of Madhya Pradesh compliant</p>
-            </>,
-            'Managing Director'
-          )}
+          {renderFooter(5)}
         </>
       )}
     </div>
