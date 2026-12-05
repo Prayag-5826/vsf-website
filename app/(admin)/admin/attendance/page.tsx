@@ -435,6 +435,24 @@ export default function AttendanceMusterPage() {
     ]);
   };
 
+  // Insert a new guard row directly below the given row (the "+" in the Action column)
+  const handleAddGuardBelow = (afterId: string) => {
+    const newId = `g_${Date.now()}`;
+    const initialDays: Record<number, string> = {};
+    for (let i = 1; i <= totalDaysInMonth; i++) initialDays[i] = 'P';
+    pushHistory();
+    setGuards((prev) => {
+      const at = prev.findIndex((g) => g.id === afterId);
+      const newRow = { id: newId, name: '', role: 'Security Guard', days: initialDays };
+      if (at === -1) return [...prev, newRow];
+      return [...prev.slice(0, at + 1), newRow, ...prev.slice(at + 1)];
+    });
+    // focus the new row's name box once it has rendered
+    setTimeout(() => {
+      document.querySelector<HTMLInputElement>(`input[data-guard-id="${newId}"]`)?.focus();
+    }, 60);
+  };
+
   const handleRemoveGuard = (id: string) => {
     pushHistory();
     setGuards((prev) => prev.filter((g) => g.id !== id));
@@ -806,6 +824,7 @@ export default function AttendanceMusterPage() {
           #print-muster-area table {
             width: 100% !important;
             table-layout: fixed !important;
+            min-width: 0 !important;
             border-collapse: collapse !important;
             font-size: var(--p-day) !important;
           }
@@ -818,7 +837,7 @@ export default function AttendanceMusterPage() {
             padding: 1.2mm 0.3mm !important;
             line-height: 1.15 !important;
           }
-          #print-muster-area th.col-day { width: auto !important; }
+          #print-muster-area th.col-day { width: auto !important; min-width: 0 !important; }
           #print-muster-area th.col-sno { width: 9mm !important; }
           #print-muster-area th.col-name { width: var(--p-name-w) !important; min-width: 0 !important; }
           #print-muster-area th.col-total { width: 15mm !important; }
@@ -832,6 +851,7 @@ export default function AttendanceMusterPage() {
           }
 
           #print-muster-area td input {
+            min-width: 0 !important;
             font-size: var(--p-day) !important;
             height: var(--p-row) !important;
             width: 100% !important;
@@ -1326,13 +1346,13 @@ export default function AttendanceMusterPage() {
               </div>
             </div>
           ) : (
-            <table className="w-full border-collapse border border-slate-900 text-[11px]">
+            <table className="w-full min-w-max border-collapse border border-slate-900 text-[11px]">
               <thead>
                 <tr className="bg-slate-100 text-slate-950 font-black uppercase text-center border-b border-slate-900">
                   <th className="col-sno border border-slate-900 py-2 px-1 w-8 text-center">S.No</th>
                   <th className="col-name border border-slate-900 py-2 px-2.5 text-left min-w-[165px]">Guard / Personnel Name</th>
                   {Array.from({ length: totalDaysInMonth }, (_, i) => i + 1).map((d) => (
-                    <th key={d} className="col-day border border-slate-900 py-1 px-0.5 w-[28px] text-center font-mono text-[11px]">
+                    <th key={d} className="col-day border border-slate-900 py-1 px-0.5 w-[44px] min-w-[44px] text-center font-mono text-[11px]">
                       <button
                         type="button"
                         onClick={() => {
@@ -1355,7 +1375,7 @@ export default function AttendanceMusterPage() {
                   <th className="col-total border border-slate-900 py-2 px-1.5 w-16 bg-slate-200 text-slate-950 text-center font-black">
                     Total Duty
                   </th>
-                  <th className="no-print border border-slate-900 py-1 px-1 w-24 text-center">
+                  <th className="no-print border border-slate-900 py-1 px-1 w-28 text-center">
                     Action
                   </th>
                 </tr>
@@ -1386,6 +1406,7 @@ export default function AttendanceMusterPage() {
                       <td className="border border-slate-900 px-2 py-1 font-bold truncate">
                         <input
                           value={guard.name}
+                          data-guard-id={guard.id}
                           onChange={(e) => {
                             const val = e.target.value;
                             setGuards((p) => p.map((g) => (g.id === guard.id ? { ...g, name: val } : g)));
@@ -1435,7 +1456,7 @@ export default function AttendanceMusterPage() {
                               onMouseEnter={() => {
                                 if (paintingRef.current) paintCell(guard.id, day);
                               }}
-                              className={`w-full h-7 text-center bg-transparent outline-none uppercase font-bold p-0 text-[11px] focus:bg-amber-100/70 focus:ring-2 focus:ring-inset focus:ring-red-700 ${
+                              className={`w-full h-8 min-w-[44px] text-center bg-transparent outline-none uppercase font-bold p-0 text-[13px] focus:bg-amber-100/70 focus:ring-2 focus:ring-inset focus:ring-red-700 ${
                                 brush ? 'cursor-crosshair select-none' : ''
                               }`}
                               maxLength={5}
@@ -1454,6 +1475,14 @@ export default function AttendanceMusterPage() {
 
                       <td className="no-print border border-slate-900 text-center p-1">
                         <div className="flex items-center justify-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAddGuardBelow(guard.id)}
+                            className="text-emerald-600 hover:text-white hover:bg-emerald-600 rounded p-1 cursor-pointer"
+                            title="Add a new guard row below this one"
+                          >
+                            <Plus size={15} />
+                          </button>
                           <button
                             type="button"
                             onClick={() => applyFill([guard.id], 1, totalDaysInMonth, 'P')}
