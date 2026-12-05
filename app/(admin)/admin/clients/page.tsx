@@ -837,25 +837,55 @@ export default function ClientsPage() {
   const monthlyFoldersData = useMemo(() => {
     const map = new Map<string, { monthKey: string; bills: ClientBill[]; attendances: MonthlyAttendanceRecord[] }>();
 
-    const normalizeMonth = (val: string) => {
+    // Canonical folder key = "YYYY-MM" so a bill ("2026-11") and an attendance
+    // sheet ("November" + 2026) always land in the SAME monthly folder.
+    const toMonthKey = (raw: string | null | undefined, yearHint?: number): string => {
+      const val = (raw || '').trim();
       if (!val) return 'CURRENT';
-      return val.trim().toUpperCase();
+
+      // 2026-11 / 2026-11-05 / 2026/11
+      const iso = val.match(/^(\d{4})[-/](\d{1,2})/);
+      if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}`;
+
+      // November-2026 / NOVEMBER 2026 / Nov 2026 / 2026 November
+      const lower = val.toLowerCase();
+      const mIdx = MONTH_NAMES.findIndex((m) => lower.includes(m.toLowerCase().slice(0, 3)));
+      const yMatch = val.match(/(\d{4})/);
+      const year = yMatch ? Number(yMatch[1]) : yearHint;
+      if (mIdx !== -1 && year) return `${year}-${String(mIdx + 1).padStart(2, '0')}`;
+
+      return val.toUpperCase();
     };
 
     clientBills.forEach((b) => {
-      const key = normalizeMonth(b.bill_month || 'GENERAL');
+      const key = toMonthKey(b.bill_month || 'GENERAL');
       if (!map.has(key)) map.set(key, { monthKey: key, bills: [], attendances: [] });
       map.get(key)!.bills.push(b);
     });
 
     clientAttendances.forEach((att) => {
-      const key = `${att.month.toUpperCase()}-${att.year}`;
+      const key = toMonthKey(`${att.month} ${att.year}`, att.year);
       if (!map.has(key)) map.set(key, { monthKey: key, bills: [], attendances: [] });
       map.get(key)!.attendances.push(att);
     });
 
-    return Array.from(map.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+    // Newest month first (YYYY-MM sorts correctly); odd/legacy keys go last
+    return Array.from(map.values()).sort((a, b) => {
+      const aOk = /^\d{4}-\d{2}$/.test(a.monthKey);
+      const bOk = /^\d{4}-\d{2}$/.test(b.monthKey);
+      if (aOk && bOk) return b.monthKey.localeCompare(a.monthKey);
+      if (aOk) return -1;
+      if (bOk) return 1;
+      return a.monthKey.localeCompare(b.monthKey);
+    });
   }, [clientBills, clientAttendances]);
+
+  // "2026-11" -> "November 2026" (anything else is shown as-is)
+  const folderPeriodLabel = (key: string) => {
+    const m = key.match(/^(\d{4})-(\d{2})$/);
+    if (!m) return key;
+    return `${MONTH_NAMES[Number(m[2]) - 1] || m[2]} ${m[1]}`;
+  };
 
   const filteredClientVaultFiles = useMemo(() => {
     return clientFiles.filter((f) => f.doc_category !== 'ATTENDANCE_MUSTER' && !f.file_name.endsWith('.json'));
@@ -1301,7 +1331,7 @@ export default function ClientsPage() {
                                       </div>
                                       <div>
                                         <span className="text-xs font-black uppercase text-slate-900 block">
-                                          Period: {folder.monthKey}
+                                          Period: {folderPeriodLabel(folder.monthKey)}
                                         </span>
                                         <span className="text-[10px] font-mono text-slate-500">
                                           {folder.bills.length} Invoices &bull; {folder.attendances.length} Muster Sheets
