@@ -10,6 +10,8 @@ export interface DocketCompanyInfo {
   companyName: string;
   address: string;
   contactNo: string;
+  /** Optional 24/7 helpline shown in the footer. If omitted, DEFAULT_HELPLINE is used. */
+  helpline?: string;
   email: string;
   /** Optional. If omitted, it is derived from the e-mail domain (contact@x.in -> x.in). */
   website?: string;
@@ -72,7 +74,7 @@ export const NATIONAL_HOLIDAY_PERCENT = 2.56;
 
 /** Max role columns on one Schedule-of-Rates page; more roles continue on the next page. */
 export const MAX_RATE_COLUMNS = 4;
-const HELPLINE = '+91 9826259020';
+const DEFAULT_HELPLINE = '+91 9826259020';
 
 /**
  * Typeface of the whole docket. Change it here and every page follows.
@@ -322,7 +324,9 @@ export default function QuotationDocket({
     : serviceLabels.length
       ? `${serviceLabels.join(' + ')} Services`
       : 'Manpower Services';
-  const footerService = serviceLabels.length ? `${serviceLabels.join(' / ')} Services` : 'Manpower Services';
+  const footerService = serviceLabels.length
+    ? `${serviceLabels.map((l) => l.replace(/\s+services?$/i, '')).join(' / ')} Services`
+    : 'Manpower Services';
   const serviceLine = single
     ? `${single.label} – ${hoursOf(single)} hours (continuous) duty`
     : serviceLabels.join(' + ') || 'Manpower services';
@@ -336,6 +340,8 @@ export default function QuotationDocket({
   /* ───────── company header bits ───────── */
   const [nameMain, ...nameRest] = (company.companyName || '').split(/\s*&\s*/);
   const nameSub = nameRest.length ? `& ${nameRest.join(' & ')}` : '';
+  const helpline = (company.helpline || '').trim() || DEFAULT_HELPLINE;
+  const footerRef = (docRef || '').trim();
   const website = company.website || (company.email.includes('@') ? company.email.split('@')[1] : '');
 
   /* ───────── shared building blocks ───────── */
@@ -381,7 +387,8 @@ export default function QuotationDocket({
       <div className="min-w-0 leading-snug">
         <p className="text-[12.5px] font-bold uppercase">{company.companyName}</p>
         <p className="mt-0.5 text-[11.5px] text-white/90">
-          24/7 helpline: {HELPLINE} &nbsp;|&nbsp; Ref: {docRef}
+          24/7 helpline: {helpline}
+          {footerRef ? <> &nbsp;|&nbsp; Ref: {footerRef}</> : null}
         </p>
       </div>
       <div className="shrink-0 text-right leading-snug">

@@ -39,6 +39,16 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabaseBrowser';
+import {
+  ESIC_PERCENT,
+  PF_PERCENT,
+  emptyRateCardLine,
+  fmtDuty,
+  normalizeRateCard,
+  type ClientBillingCompliance,
+  type RateCardLine,
+  type RateType
+} from '@/lib/billHours';
 
 interface ClientRecord {
   id: string;
@@ -54,6 +64,10 @@ interface ClientRecord {
   contract_end_date: string | null;
   notes: string | null;
   created_at: string;
+  /** Agreed billing rates (auto-fill in Billing) */
+  billing_rates?: RateCardLine[] | null;
+  billing_compliance?: ClientBillingCompliance | null;
+  billing_notes?: string | null;
 }
 
 interface ClientBill {
@@ -192,7 +206,13 @@ export default function ClientsPage() {
     status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE' | 'TERMINATED',
     contract_start_date: '',
     contract_end_date: '',
-    notes: ''
+    notes: '',
+    billing_rates: [] as RateCardLine[],
+    pf_on: false,
+    pf_percent: PF_PERCENT as number,
+    esic_on: false,
+    esic_percent: ESIC_PERCENT as number,
+    billing_notes: ''
   });
 
   const loadClients = useCallback(async () => {
@@ -713,7 +733,13 @@ export default function ClientsPage() {
       status: 'ACTIVE',
       contract_start_date: '',
       contract_end_date: '',
-      notes: ''
+      notes: '',
+      billing_rates: [],
+      pf_on: false,
+      pf_percent: PF_PERCENT,
+      esic_on: false,
+      esic_percent: ESIC_PERCENT,
+      billing_notes: ''
     });
     setFormError(null);
     setIsModalOpen(true);
@@ -732,11 +758,23 @@ export default function ClientsPage() {
       status: client.status,
       contract_start_date: client.contract_start_date || '',
       contract_end_date: client.contract_end_date || '',
-      notes: client.notes || ''
+      notes: client.notes || '',
+      billing_rates: normalizeRateCard(client.billing_rates),
+      pf_on: Boolean(client.billing_compliance?.pf_on),
+      pf_percent: Number(client.billing_compliance?.pf_percent) || PF_PERCENT,
+      esic_on: Boolean(client.billing_compliance?.esic_on),
+      esic_percent: Number(client.billing_compliance?.esic_percent) || ESIC_PERCENT,
+      billing_notes: client.billing_notes || ''
     });
     setFormError(null);
     setIsModalOpen(true);
   };
+
+  const patchRate = (i: number, patch: Partial<RateCardLine>) =>
+    setFormData((prev) => ({
+      ...prev,
+      billing_rates: prev.billing_rates.map((r, idx) => (idx === i ? { ...r, ...patch } : r))
+    }));
 
   const handleSaveClient = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -760,6 +798,14 @@ export default function ClientsPage() {
       contract_start_date: formData.contract_start_date || null,
       contract_end_date: formData.contract_end_date || null,
       notes: formData.notes.trim() || null,
+      billing_rates: normalizeRateCard(formData.billing_rates),
+      billing_compliance: {
+        pf_on: formData.pf_on,
+        pf_percent: Number(formData.pf_percent) || PF_PERCENT,
+        esic_on: formData.esic_on,
+        esic_percent: Number(formData.esic_percent) || ESIC_PERCENT
+      } as ClientBillingCompliance,
+      billing_notes: formData.billing_notes.trim() || null,
       updated_at: new Date().toISOString()
     };
 
@@ -1646,6 +1692,49 @@ export default function ClientsPage() {
                           </div>
                         </div>
 
+                        {/* Saved billing rate card (read only; edit via Edit Details) */}
+                        <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="block text-[10px] font-bold text-slate-500 uppercase">Billing Rate Card</span>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(selectedClient)}
+                              className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer"
+                            >
+                              Edit rates
+                            </button>
+                          </div>
+                          {normalizeRateCard(selectedClient.billing_rates).length === 0 ? (
+                            <p className="text-[11px] text-slate-400">
+                              No rates saved. Use &quot;Edit rates&quot; so Billing fills them in automatically.
+                            </p>
+                          ) : (
+                            <ul className="divide-y divide-slate-100">
+                              {normalizeRateCard(selectedClient.billing_rates).map((r, i) => (
+                                <li key={i} className="py-1.5 flex items-center justify-between gap-3 text-[12px]">
+                                  <span className="font-semibold text-slate-800 truncate">
+                                    {r.description} <span className="text-slate-400">&times; {r.qty}</span>
+                                  </span>
+                                  <span className="font-mono font-bold text-slate-900 shrink-0">
+                                    ₹{r.rate.toLocaleString('en-IN')} / {r.rateType === 'HOUR' ? 'hr' : 'day'}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {(selectedClient.billing_compliance?.pf_on || selectedClient.billing_compliance?.esic_on) && (
+                            <p className="text-[11px] font-mono text-slate-600">
+                              Adds:{' '}
+                              {[
+                                selectedClient.billing_compliance?.pf_on ? `PF ${selectedClient.billing_compliance.pf_percent}%` : '',
+                                selectedClient.billing_compliance?.esic_on ? `ESIC ${selectedClient.billing_compliance.esic_percent}%` : ''
+                              ]
+                                .filter(Boolean)
+                                .join(' + ')}
+                            </p>
+                          )}
+                        </div>
+
                         {selectedClient.notes && (
                           <div className="p-4 bg-amber-50/50 border border-amber-200 rounded-2xl space-y-1">
                             <span className="block text-[10px] font-bold text-amber-900 uppercase">Operational Account Notes</span>
@@ -1864,7 +1953,7 @@ export default function ClientsPage() {
       {/* Add / Edit Client Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl border border-slate-200 max-w-xl w-full p-6 sm:p-7 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl border border-slate-200 max-w-xl w-full max-h-[92vh] overflow-y-auto p-6 sm:p-7 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-base font-black text-slate-900">
@@ -1980,6 +2069,179 @@ export default function ClientsPage() {
                   onChange={(e) => setFormData({ ...formData, billing_address: e.target.value })}
                   className="w-full p-2.5 border border-slate-300 rounded-xl font-medium text-slate-900 focus:outline-none focus:border-red-700 focus:ring-2 focus:ring-red-700/10"
                 />
+              </div>
+
+              {/* Billing Rate Card: auto-fills when this client is chosen in Billing */}
+              <div className="space-y-3 pt-4 border-t border-slate-100">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">Billing Rate Card</h3>
+                    <p className="text-[10.5px] font-medium text-slate-400 normal-case">
+                      Agreed rates. When you pick this client in Billing, these fill in automatically.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData((prev) => ({ ...prev, billing_rates: [...prev.billing_rates, emptyRateCardLine()] }))
+                    }
+                    className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Plus size={13} /> Add Rate
+                  </button>
+                </div>
+
+                {formData.billing_rates.length === 0 && (
+                  <p className="text-[11px] text-slate-400 bg-slate-50 border border-dashed border-slate-200 rounded-xl px-3 py-2.5">
+                    No rates saved yet. Click &quot;Add Rate&quot; (e.g. Security Guard 12 Hours &mdash; ₹516 per day).
+                  </p>
+                )}
+
+                {formData.billing_rates.map((r, i) => {
+                  const hourly = r.rateType === 'HOUR';
+                  return (
+                    <div key={i} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="e.g. Security Guard 12 Hours"
+                          value={r.description}
+                          onChange={(e) => patchRate(i, { description: e.target.value })}
+                          className="flex-1 h-9 px-3 border border-slate-300 rounded-lg font-medium text-slate-900 bg-white focus:outline-none focus:border-red-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData((prev) => ({ ...prev, billing_rates: prev.billing_rates.filter((_, idx) => idx !== i) }))
+                          }
+                          className="p-2 text-slate-400 hover:text-red-700 cursor-pointer"
+                          title="Remove rate"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-12 gap-2 items-end">
+                        <div className="col-span-12 sm:col-span-4">
+                          <label className="block uppercase text-[9.5px] tracking-wider mb-1 text-slate-500">Rate Basis</label>
+                          <div className="grid grid-cols-2 h-9 rounded-lg border border-slate-300 overflow-hidden bg-white">
+                            {(['DAY', 'HOUR'] as RateType[]).map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => patchRate(i, { rateType: t })}
+                                className={`text-[11px] font-bold cursor-pointer transition ${
+                                  (t === 'HOUR') === hourly ? 'bg-red-700 text-white' : 'text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                {t === 'DAY' ? 'Per Day' : 'Per Hour'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="col-span-6 sm:col-span-3">
+                          <label className="block uppercase text-[9.5px] tracking-wider mb-1 text-slate-500">
+                            {hourly ? 'Rate (₹ / hr)' : 'Rate (₹ / day)'}
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={r.rate || ''}
+                            onChange={(e) => patchRate(i, { rate: Number(e.target.value) })}
+                            className="w-full h-9 px-2.5 border border-slate-300 rounded-lg font-mono font-bold text-right text-slate-900 bg-white focus:outline-none focus:border-red-700"
+                          />
+                        </div>
+
+                        <div className="col-span-6 sm:col-span-2">
+                          <label className="block uppercase text-[9.5px] tracking-wider mb-1 text-slate-500">Staff</label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={r.qty || ''}
+                            onChange={(e) => patchRate(i, { qty: Number(e.target.value) })}
+                            className="w-full h-9 px-2.5 border border-slate-300 rounded-lg font-mono font-bold text-center text-slate-900 bg-white focus:outline-none focus:border-red-700"
+                          />
+                        </div>
+
+                        {hourly && (
+                          <div className="col-span-12 sm:col-span-3">
+                            <label className="block uppercase text-[9.5px] tracking-wider mb-1 text-slate-500">1 Duty =</label>
+                            <select
+                              value={r.shiftHours}
+                              onChange={(e) => patchRate(i, { shiftHours: Number(e.target.value) })}
+                              className="w-full h-9 px-2 border border-slate-300 rounded-lg font-medium text-slate-900 bg-white focus:outline-none focus:border-red-700"
+                            >
+                              <option value={12}>12 hrs</option>
+                              <option value={8}>8 hrs</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+
+                      {hourly && r.rate > 0 && (
+                        <p className="text-[10.5px] font-mono text-emerald-800">
+                          1 duty ({r.shiftHours} hrs) = ₹{fmtDuty(r.rate * r.shiftHours)}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {[
+                    { key: 'pf', title: 'Add PF (EPF) in bill', on: formData.pf_on, pct: formData.pf_percent },
+                    { key: 'esic', title: 'Add ESIC in bill', on: formData.esic_on, pct: formData.esic_percent }
+                  ].map((c) => (
+                    <div
+                      key={c.key}
+                      className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
+                        c.on ? 'border-red-300 bg-red-50/60' : 'border-slate-200 bg-slate-50/70'
+                      }`}
+                    >
+                      <label className="flex items-center gap-2 cursor-pointer text-[11.5px] font-bold text-slate-800 normal-case">
+                        <input
+                          type="checkbox"
+                          checked={c.on}
+                          onChange={(e) =>
+                            setFormData((prev) => ({ ...prev, [c.key === 'pf' ? 'pf_on' : 'esic_on']: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-red-700"
+                        />
+                        {c.title}
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={c.pct}
+                          disabled={!c.on}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              [c.key === 'pf' ? 'pf_percent' : 'esic_percent']: Number(e.target.value)
+                            }))
+                          }
+                          className="w-16 h-8 px-2 text-right border border-slate-300 rounded-lg text-xs font-mono font-bold bg-white focus:outline-none focus:border-red-700 disabled:bg-slate-100 disabled:text-slate-400"
+                        />
+                        <span className="text-xs font-bold text-slate-500">%</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block uppercase text-[10px] tracking-wider mb-1">Default Invoice Note (optional)</label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. Payment due within 7 days via NEFT/RTGS."
+                    value={formData.billing_notes}
+                    onChange={(e) => setFormData({ ...formData, billing_notes: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl font-medium text-slate-900 focus:outline-none focus:border-red-700 focus:ring-2 focus:ring-red-700/10"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">

@@ -16,7 +16,16 @@ import {
   Clock4,
   AlertCircle,
   FileCheck2,
+  Download,
+  FileText,
 } from 'lucide-react';
+
+// Company profile PDF: upload it in Supabase  Storage > agency-assets > branding  with this exact name.
+// "?download=" makes the browser save the file instead of opening it.
+const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '');
+const COMPANY_PROFILE_URL = SUPABASE_URL
+  ? `${SUPABASE_URL}/storage/v1/object/public/agency-assets/branding/VSF_Company_Profile.pdf?download=VSF-Company-Profile.pdf`
+  : '';
 
 const serviceOptions = [
   'Industrial / Factory Gate Security',
@@ -214,12 +223,37 @@ export default function DeploymentRequestForm() {
               </div>
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                  Proposal Request Logged
+                  Thank you{fullName.trim() ? `, ${fullName.trim().split(/\s+/)[0]}` : ''}! Proposal Request Logged
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-500 max-w-sm mx-auto leading-relaxed">
                   Your requirements for <strong className="text-slate-800">{city}</strong> have been dispatched to our central operations desk. An officer will connect at <strong className="text-slate-800">+91 {phone}</strong> or via email at <strong className="text-slate-800">{email}</strong> shortly.
                 </p>
               </div>
+
+              {COMPANY_PROFILE_URL && (
+                <div className="mx-auto max-w-sm rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-left">
+                  <div className="flex items-start gap-3">
+                    <FileText className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-slate-900">While you wait: our Company Profile</p>
+                      <p className="mt-0.5 text-[11px] sm:text-xs text-slate-600 leading-snug">
+                        Services, deployment process, training standards, credentials and compliance (PDF, 12 pages).
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href={COMPANY_PROFILE_URL}
+                    download="VSF-Company-Profile.pdf"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded bg-red-700 hover:bg-red-800 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Company Profile (PDF)</span>
+                  </a>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => {

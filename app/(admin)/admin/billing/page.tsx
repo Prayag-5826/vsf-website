@@ -21,10 +21,34 @@ import {
   calculateBill,
   daysInBillMonth,
   formatBillAmount,
-  perDayFromMonthly,
-  type BillAdjustment,
-  type BillItem
+  perDayFromMonthly
 } from '@/lib/invoice';
+import {
+  ESIC_PERCENT,
+  PF_PERCENT,
+  adjKind,
+  dayRateOf,
+  fmtDuty,
+  fromSavedItem,
+  isHourLine,
+  lineDuties,
+  normalizeRateCard,
+  parseHours,
+  rateCardToLines,
+  round2,
+  round4,
+  shiftOf,
+  splitAdjustments,
+  sumDuties,
+  toCalcItems,
+  toSavedItems,
+  withDuties,
+  type AdjKind,
+  type BillAdj,
+  type ClientBillingCompliance,
+  type BillLine,
+  type RateType
+} from '@/lib/billHours';
 
 interface ClientOption {
   id: string;
@@ -32,6 +56,9 @@ interface ClientOption {
   billing_address: string | null;
   gst_number: string | null;
   status?: string;
+  billing_rates?: any[] | null;
+  billing_compliance?: ClientBillingCompliance | null;
+  billing_notes?: string | null;
 }
 
 interface ProposalRow {
@@ -49,8 +76,8 @@ interface BillRow {
   bill_date: string;
   client_name: string;
   client_address: string | null;
-  items: BillItem[];
-  adjustments: BillAdjustment[];
+  items: BillLine[];
+  adjustments: BillAdj[];
   grand_total: number;
   status: 'ISSUED' | 'PAID' | 'CANCELLED';
   proposal_id: string | null;
@@ -69,7 +96,15 @@ const DEFAULT_COMPANY: BillCompany = {
   bank: DEFAULT_BANK
 };
 
-const emptyItem = (): BillItem => ({ description: 'Security Guard 12 Hours', totalDays: 30, qty: 1, rate: 0 });
+const emptyItem = (): BillLine => ({
+  description: 'Security Guard 12 Hours',
+  totalDays: 30,
+  qty: 1,
+  rate: 0,
+  rateType: 'DAY',
+  shiftHours: 12,
+  hoursInput: ''
+});
 
 const inputStyle =
   'w-full h-10 px-3 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 outline-none focus:border-red-700 focus:ring-2 focus:ring-red-700/20 transition';
@@ -117,9 +152,14 @@ function BillingContent() {
   const [clientName, setClientName] = useState('');
   const [clientAddress, setClientAddress] = useState('');
   const [proposalId, setProposalId] = useState('');
-  const [items, setItems] = useState<BillItem[]>([emptyItem()]);
-  const [adjustments, setAdjustments] = useState<BillAdjustment[]>([]);
+  const [items, setItems] = useState<BillLine[]>([emptyItem()]);
+  const [adjustments, setAdjustments] = useState<BillAdj[]>([]);
   const [notes, setNotes] = useState('');
+  // Compliance / statutory charges (added on the Total Basic Amount)
+  const [pfOn, setPfOn] = useState(false);
+  const [pfPct, setPfPct] = useState<number>(PF_PERCENT);
+  const [esicOn, setEsicOn] = useState(false);
+  const [esicPct, setEsicPct] = useState<number>(ESIC_PERCENT);
   const [issuedNo, setIssuedNo] = useState('');
 
   const load = useCallback(async () => {
@@ -132,7 +172,7 @@ function BillingContent() {
         )
         .eq('id', 1)
         .maybeSingle(),
-      supabase.from('clients').select('id,company_name,billing_address,gst_number,status').order('company_name', { ascending: true }),
+      supabase.from('clients').select('id,company_name,billing_address,gst_number,status,billing_rates,billing_compliance,billing_notes').order('company_name', { ascending: true }),
       supabase
         .from('proposals')
         .select('id,client_name,client_address,status,service_items')
@@ -209,6 +249,25 @@ function BillingContent() {
         .limit(1)
         .maybeSingle()
         .then(({ data: prevBill }) => {
+          // the client's saved rate card wins over the previous bill
+          const card = normalizeRateCard(hit?.billing_rates);
+          if (hit && card.length > 0) {
+            const lines = rateCardToLines(card, daysInBillMonth(qMonth));
+            lines[0] = withDuties({ ...lines[0], qty: staffQty }, totalDutiesNum);
+            setItems(lines);
+            applyClientBillingDefaults(hit);
+            if (otHoursNum > 0) {
+              const otRate = Math.round(dayRateOf(lines[0]) / (Number(qShift) || 12));
+              setAdjustments([
+                { label: `Approved Overtime (${otHoursNum} hrs @ ₹${otRate}/hr)`, amount: otHoursNum * otRate, kind: 'ADDITION' }
+              ]);
+            }
+            setSyncNotice(
+              `Imported muster data: ${totalDutiesNum} duties${otHoursNum ? ` + ${otHoursNum} OT hrs` : ''}. Client rate card applied.`
+            );
+            return;
+          }
+
           let unitRate = 516;
           let description = `Security Guard (${qShift} Hours Shift)`;
 
@@ -246,14 +305,57 @@ function BillingContent() {
     }
   }, [searchParams, clients, supabase]);
 
+  const calcItems = useMemo(() => toCalcItems(items), [items]);
+  const baseAmount = useMemo(() => calculateBill(calcItems, []).totalValue, [calcItems]);
+  const statutoryAdjs: BillAdj[] = useMemo(() => {
+    const list: BillAdj[] = [];
+    if (pfOn && pfPct > 0)
+      list.push({ label: `Provident Fund (EPF) @ ${pfPct}%`, amount: round2((baseAmount * pfPct) / 100), kind: 'PF', percent: pfPct });
+    if (esicOn && esicPct > 0)
+      list.push({ label: `ESIC @ ${esicPct}%`, amount: round2((baseAmount * esicPct) / 100), kind: 'ESIC', percent: esicPct });
+    return list;
+  }, [pfOn, pfPct, esicOn, esicPct, baseAmount]);
+  // Statutory rows first, then the manual additions / deductions
+  const allAdjustments = useMemo(() => [...statutoryAdjs, ...adjustments], [statutoryAdjs, adjustments]);
+
   const doc: BillDocument = useMemo(
-    () => ({ billNo: issuedNo, billDate, billMonth, clientName, clientAddress, items, adjustments, notes }),
-    [issuedNo, billDate, billMonth, clientName, clientAddress, items, adjustments, notes]
+    () => ({ billNo: issuedNo, billDate, billMonth, clientName, clientAddress, items, adjustments: allAdjustments, notes }),
+    [issuedNo, billDate, billMonth, clientName, clientAddress, items, allAdjustments, notes]
   );
-  const totals = useMemo(() => calculateBill(items, adjustments), [items, adjustments]);
+  const totals = useMemo(() => calculateBill(calcItems, allAdjustments), [calcItems, allAdjustments]);
+  const totalDuties = useMemo(() => sumDuties(items), [items]);
   const html = useMemo(() => buildBillHtml(doc, company), [doc, company]);
+  const addTotal = useMemo(
+    () => round2(allAdjustments.filter((a) => adjKind(a) === 'ADDITION').reduce((n, a) => n + (Number(a.amount) || 0), 0)),
+    [allAdjustments]
+  );
+  const dedTotal = useMemo(
+    () => round2(allAdjustments.filter((a) => adjKind(a) === 'DEDUCTION').reduce((n, a) => n + Math.abs(Number(a.amount) || 0), 0)),
+    [allAdjustments]
+  );
+  const statutoryTotal = useMemo(() => round2(statutoryAdjs.reduce((n, a) => n + a.amount, 0)), [statutoryAdjs]);
 
   const locked = Boolean(issuedNo) && !isEditingExisting;
+
+  /** PF / ESIC choices + default note saved on the client; manual adjustments start clean. */
+  const applyClientBillingDefaults = useCallback((c: ClientOption) => {
+    const cc = c.billing_compliance;
+    setPfOn(Boolean(cc?.pf_on));
+    setPfPct(Number(cc?.pf_percent) || PF_PERCENT);
+    setEsicOn(Boolean(cc?.esic_on));
+    setEsicPct(Number(cc?.esic_percent) || ESIC_PERCENT);
+    setAdjustments([]);
+    if (c.billing_notes) setNotes(c.billing_notes);
+  }, []);
+
+  const applySavedAdjustments = useCallback((list: BillAdj[] | null | undefined) => {
+    const { pf, esic, manual } = splitAdjustments(Array.isArray(list) ? list : []);
+    setPfOn(Boolean(pf));
+    setPfPct(pf?.percent ? Number(pf.percent) : PF_PERCENT);
+    setEsicOn(Boolean(esic));
+    setEsicPct(esic?.percent ? Number(esic.percent) : ESIC_PERCENT);
+    setAdjustments(manual);
+  }, []);
 
   const applyClientMemory = useCallback(
     async (targetClientName: string, targetMonth: string) => {
@@ -283,18 +385,26 @@ function BillingContent() {
           .eq('year', parseInt(yearStr, 10))
           .maybeSingle();
 
-        let baseLines: BillItem[] = [];
+        let baseLines: BillLine[] = [];
 
-        if (previousBill && Array.isArray(previousBill.items) && previousBill.items.length > 0) {
-          baseLines = previousBill.items.map((it: any) => ({
-            description: it.description || 'Security Guard 12 Hours',
-            qty: Number(it.qty) || 1,
-            rate: Number(it.rate) || 0,
-            totalDays: (Number(it.qty) || 1) * daysCount
-          }));
+        // 1) the rate card saved on the client always wins
+        const clientRec = clients.find((c) => c.company_name.trim().toLowerCase() === targetClientName.trim().toLowerCase());
+        const cardLines = clientRec ? rateCardToLines(normalizeRateCard(clientRec.billing_rates), daysCount) : [];
+
+        if (clientRec && cardLines.length > 0) {
+          baseLines = cardLines;
+          applyClientBillingDefaults(clientRec);
+        } else if (previousBill && Array.isArray(previousBill.items) && previousBill.items.length > 0) {
+          baseLines = previousBill.items.map((it: any) => {
+            const line = fromSavedItem(it);
+            return withDuties(
+              { ...line, description: it.description || 'Security Guard 12 Hours' },
+              (Number(it.qty) || 1) * daysCount
+            );
+          });
 
           if (previousBill.adjustments && Array.isArray(previousBill.adjustments)) {
-            setAdjustments(previousBill.adjustments);
+            applySavedAdjustments(previousBill.adjustments);
           }
           if (previousBill.notes) {
             setNotes(previousBill.notes);
@@ -323,7 +433,7 @@ function BillingContent() {
           const loggedOt = Number(attendanceData.total_ot_hours) || 0;
 
           if (baseLines.length > 0) {
-            baseLines[0].totalDays = loggedDuties;
+            baseLines[0] = withDuties(baseLines[0], loggedDuties);
           } else {
             baseLines = [
               {
@@ -336,7 +446,8 @@ function BillingContent() {
           }
 
           if (loggedOt > 0) {
-            const otHourlyRate = Math.round((baseLines[0]?.rate || 500) / (attendanceData.shift_hours || 12));
+            const dayRate = baseLines[0] ? dayRateOf(baseLines[0]) : 500;
+            const otHourlyRate = Math.round((dayRate || 500) / (attendanceData.shift_hours || 12));
             setAdjustments((prev) => {
               const filtered = prev.filter((a) => !a.label.includes('Overtime'));
               return [...filtered, { label: `Approved Overtime (${loggedOt} hrs @ ₹${otHourlyRate}/hr)`, amount: loggedOt * otHourlyRate }];
@@ -347,7 +458,11 @@ function BillingContent() {
             `Restored client rates & applied verified muster: ${loggedDuties} duty days${loggedOt ? ` + ${loggedOt} OT hrs` : ''}.`
           );
         } else if (baseLines.length > 0) {
-          setSyncNotice(`Restored past rate structure for ${targetClientName} (${daysCount} standard days).`);
+          setSyncNotice(
+            cardLines.length > 0
+              ? `Applied the saved rate card for ${targetClientName} (${daysCount} standard days).`
+              : `Restored past rate structure for ${targetClientName} (${daysCount} standard days).`
+          );
         } else {
           setSyncNotice(null);
         }
@@ -360,7 +475,7 @@ function BillingContent() {
         setSyncNotice(null);
       }
     },
-    [supabase, proposals, editingBillId]
+    [supabase, proposals, clients, editingBillId, applySavedAdjustments, applyClientBillingDefaults]
   );
 
   const importClient = (clientId: string) => {
@@ -385,10 +500,23 @@ function BillingContent() {
     }
   };
 
-  const patchItem = (i: number, patch: Partial<BillItem>) =>
+  const patchItem = (i: number, patch: Partial<BillLine>) =>
     setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
-  const patchAdj = (i: number, patch: Partial<BillAdjustment>) =>
+  const patchAdj = (i: number, patch: Partial<BillAdj>) =>
     setAdjustments((prev) => prev.map((a, idx) => (idx === i ? { ...a, ...patch } : a)));
+
+  const switchRateType = (i: number, type: RateType) =>
+    setItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== i || isHourLine(it) === (type === 'HOUR')) return it;
+        const shift = shiftOf(it);
+        if (type === 'HOUR') {
+          const hrs = round4((Number(it.totalDays) || 0) * shift);
+          return { ...it, rateType: 'HOUR', shiftHours: shift, hoursInput: hrs ? String(hrs) : '', rate: round2((Number(it.rate) || 0) / shift) };
+        }
+        return { ...it, rateType: 'DAY', totalDays: lineDuties(it), rate: round2((Number(it.rate) || 0) * shift) };
+      })
+    );
 
   const startNew = () => {
     setEditingBillId(null);
@@ -400,6 +528,10 @@ function BillingContent() {
     setClientAddress('');
     setItems([emptyItem()]);
     setAdjustments([]);
+    setPfOn(false);
+    setPfPct(PF_PERCENT);
+    setEsicOn(false);
+    setEsicPct(ESIC_PERCENT);
     setNotes('');
     setBillDate(localISO());
     setMessage(null);
@@ -415,8 +547,8 @@ function BillingContent() {
     setClientName(b.client_name);
     setClientAddress(b.client_address || '');
     setProposalId(b.proposal_id || '');
-    setItems(b.items);
-    setAdjustments(b.adjustments);
+    setItems((b.items || []).map(fromSavedItem));
+    applySavedAdjustments(b.adjustments);
     setNotes(b.notes || '');
     setMessage(null);
     setSyncNotice(`Viewing bill ${b.bill_no}. Click "Edit Bill" above if you need to modify or recalculate.`);
@@ -425,7 +557,7 @@ function BillingContent() {
   const problems = useMemo(() => {
     const list: string[] = [];
     if (!clientName.trim()) list.push('Select or enter the client establishment');
-    if (!items.some((i) => i.description.trim() && i.totalDays > 0 && i.rate > 0))
+    if (!items.some((i) => i.description.trim() && lineDuties(i) > 0 && i.rate > 0))
       list.push('Add at least one line item with duty days and a day rate');
     if (totals.grandTotal <= 0) list.push('Grand total must be above zero');
     return list;
@@ -446,8 +578,8 @@ function BillingContent() {
             client_name: clientName.trim(),
             client_address: clientAddress.trim(),
             proposal_id: proposalId || null,
-            items: totals.items,
-            adjustments,
+            items: toSavedItems(totals.items, items),
+            adjustments: allAdjustments,
             notes: notes.trim(),
             total_value: totals.totalValue,
             grand_total: totals.grandTotal
@@ -466,8 +598,8 @@ function BillingContent() {
             client_name: clientName.trim(),
             client_address: clientAddress.trim(),
             proposal_id: proposalId || null,
-            items: totals.items,
-            adjustments,
+            items: toSavedItems(totals.items, items),
+            adjustments: allAdjustments,
             notes: notes.trim(),
             total_value: totals.totalValue,
             grand_total: totals.grandTotal
@@ -691,7 +823,9 @@ function BillingContent() {
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
                   Service Line Items &amp; Manpower Duties
                 </h3>
-                <p className="text-[10px] font-mono text-slate-400">Total Days &times; Day Rate = Monthly Billing</p>
+                <p className="text-[10px] font-mono text-slate-400">
+                  Per Day: Duties &times; Day Rate &nbsp;|&nbsp; Per Hour: Hours &times; Hour Rate (12 hrs = 1 duty)
+                </p>
               </div>
               {!locked && (
                 <button
@@ -705,128 +839,307 @@ function BillingContent() {
             </div>
 
             <div className="space-y-3">
-              {items.map((it, i) => (
-                <div key={i} className="rounded-2xl border border-slate-200 p-4 bg-slate-50/70 space-y-3">
-                  <div className="grid grid-cols-12 gap-3 items-end">
-                    <div className="col-span-12 sm:col-span-5">
-                      <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
-                        Service Post Description
-                      </label>
-                      <input
-                        className={inputStyle}
-                        value={it.description}
-                        disabled={locked}
-                        onChange={(e) => patchItem(i, { description: e.target.value })}
-                      />
+              {items.map((it, i) => {
+                const hourly = isHourLine(it);
+                const shift = shiftOf(it);
+                const parsed = parseHours(it.hoursInput);
+                const numInput =
+                  '[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+                return (
+                  <div key={i} className="rounded-2xl border border-slate-200 p-4 bg-slate-50/70 space-y-3">
+                    <div className="grid grid-cols-12 gap-3 items-end">
+                      <div className="col-span-12 sm:col-span-6">
+                        <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Service Post Description
+                        </label>
+                        <input
+                          className={inputStyle}
+                          value={it.description}
+                          disabled={locked}
+                          onChange={(e) => patchItem(i, { description: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="col-span-8 sm:col-span-4">
+                        <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Rate Basis
+                        </label>
+                        <div className="grid grid-cols-2 h-10 rounded-xl border border-slate-300 overflow-hidden bg-white">
+                          {(['DAY', 'HOUR'] as RateType[]).map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              disabled={locked}
+                              onClick={() => switchRateType(i, t)}
+                              className={`text-xs font-bold transition cursor-pointer disabled:cursor-not-allowed ${
+                                (t === 'HOUR') === hourly ? 'bg-red-700 text-white' : 'text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {t === 'DAY' ? 'Per Day' : 'Per Hour'}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="col-span-4 sm:col-span-2">
+                        <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Staff Qty
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          className={`${inputStyle} text-center font-bold font-mono ${numInput}`}
+                          value={it.qty || ''}
+                          disabled={locked}
+                          onChange={(e) => patchItem(i, { qty: Number(e.target.value) })}
+                        />
+                      </div>
                     </div>
 
-                    <div className="col-span-4 sm:col-span-2">
-                      <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
-                        Total Duties
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.5"
-                        className={`${inputStyle} text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none font-mono font-bold`}
-                        value={it.totalDays || ''}
-                        disabled={locked}
-                        onChange={(e) => patchItem(i, { totalDays: Number(e.target.value) })}
-                      />
-                    </div>
-
-                    <div className="col-span-4 sm:col-span-2">
-                      <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
-                        Staff Qty
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        className={`${inputStyle} text-center font-bold font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
-                        value={it.qty || ''}
-                        disabled={locked}
-                        onChange={(e) => patchItem(i, { qty: Number(e.target.value) })}
-                      />
-                    </div>
-
-                    <div className="col-span-4 sm:col-span-3">
-                      <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
-                        Day Rate (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        className={`${inputStyle} text-right font-mono font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
-                        value={it.rate || ''}
-                        disabled={locked}
-                        onChange={(e) => patchItem(i, { rate: Number(e.target.value) })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
-                    <div className="text-xs font-semibold text-slate-500">
-                      Line Subtotal:{' '}
-                      <span className="text-sm font-black text-slate-900 tabular-nums font-mono">
-                        ₹{formatBillAmount(totals.items[i]?.amount ?? 0)}
-                      </span>
-                    </div>
-                    {!locked && items.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => setItems((p) => p.filter((_, idx) => idx !== i))}
-                        className="text-xs font-semibold text-slate-400 hover:text-red-700 transition flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 size={14} /> Remove
-                      </button>
+                    {hourly ? (
+                      <div className="grid grid-cols-12 gap-3 items-end">
+                        <div className="col-span-4 sm:col-span-3">
+                          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            1 Duty =
+                          </label>
+                          <select
+                            className={inputStyle}
+                            value={shift}
+                            disabled={locked}
+                            onChange={(e) => patchItem(i, { shiftHours: Number(e.target.value) })}
+                          >
+                            <option value={12}>12 hrs</option>
+                            <option value={8}>8 hrs</option>
+                          </select>
+                        </div>
+                        <div className="col-span-8 sm:col-span-5">
+                          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Total Hours (e.g. 9 or 12+12+9)
+                          </label>
+                          <input
+                            inputMode="decimal"
+                            className={`${inputStyle} text-center font-mono font-bold`}
+                            placeholder="e.g. 9  or  12+12+9"
+                            value={it.hoursInput ?? ''}
+                            disabled={locked}
+                            onChange={(e) => patchItem(i, { hoursInput: e.target.value })}
+                          />
+                        </div>
+                        <div className="col-span-12 sm:col-span-4">
+                          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Hour Rate (₹ / hr)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            className={`${inputStyle} text-right font-mono font-bold ${numInput}`}
+                            value={it.rate || ''}
+                            disabled={locked}
+                            onChange={(e) => patchItem(i, { rate: Number(e.target.value) })}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-12 gap-3 items-end">
+                        <div className="col-span-6">
+                          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Total Duties
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.5"
+                            className={`${inputStyle} text-center font-mono font-bold ${numInput}`}
+                            value={it.totalDays || ''}
+                            disabled={locked}
+                            onChange={(e) => patchItem(i, { totalDays: Number(e.target.value) })}
+                          />
+                        </div>
+                        <div className="col-span-6">
+                          <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Day Rate (₹)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            className={`${inputStyle} text-right font-mono font-bold ${numInput}`}
+                            value={it.rate || ''}
+                            disabled={locked}
+                            onChange={(e) => patchItem(i, { rate: Number(e.target.value) })}
+                          />
+                        </div>
+                      </div>
                     )}
+
+                    {hourly && (
+                      <p className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
+                        {parsed.parts.length > 1 ? `${parsed.parts.join(' + ')} = ` : ''}
+                        {fmtDuty(parsed.total)} hrs &divide; {shift} = {fmtDuty(lineDuties(it))} duties
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
+                      <div className="text-xs font-semibold text-slate-500">
+                        Duties: <span className="font-mono font-black text-slate-900">{fmtDuty(lineDuties(it))}</span>
+                        {'  '}| Line Subtotal:{' '}
+                        <span className="text-sm font-black text-slate-900 tabular-nums font-mono">
+                          ₹{formatBillAmount(totals.items[i]?.amount ?? 0)}
+                        </span>
+                      </div>
+                      {!locked && items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setItems((p) => p.filter((_, idx) => idx !== i))}
+                          className="text-xs font-semibold text-slate-400 hover:text-red-700 transition flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 size={14} /> Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl bg-slate-100 px-4 py-2.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Total Duties (all lines)</span>
+              <span className="text-base font-black font-mono text-slate-900">{fmtDuty(totalDuties)}</span>
             </div>
           </div>
 
-          {/* Adjustments */}
+          {/* Compliance / Statutory */}
           <div className="space-y-3 pt-2">
-            <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">Compliance / Statutory Charges</h3>
+              <p className="text-[10px] font-mono text-slate-400">
+                Tick to add on the Total Basic Amount (₹{formatBillAmount(baseAmount)})
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { key: 'pf', title: 'Provident Fund (EPF)', on: pfOn, setOn: setPfOn, pct: pfPct, setPct: setPfPct },
+                { key: 'esic', title: 'ESIC', on: esicOn, setOn: setEsicOn, pct: esicPct, setPct: setEsicPct }
+              ].map((c) => {
+                const amt = c.on ? round2((baseAmount * (Number(c.pct) || 0)) / 100) : 0;
+                return (
+                  <div
+                    key={c.key}
+                    className={`rounded-2xl border p-3.5 transition ${
+                      c.on ? 'border-red-300 bg-red-50/60' : 'border-slate-200 bg-slate-50/70'
+                    }`}
+                  >
+                    <label className="flex items-center gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={c.on}
+                        disabled={locked}
+                        onChange={(e) => c.setOn(e.target.checked)}
+                        className="w-4 h-4 accent-red-700"
+                      />
+                      <span className="text-sm font-bold text-slate-900">{c.title}</span>
+                    </label>
+                    <div className="mt-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={c.pct}
+                          disabled={locked || !c.on}
+                          onChange={(e) => c.setPct(Number(e.target.value))}
+                          className="w-20 h-8 px-2 text-right bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold outline-none focus:border-red-700 disabled:bg-slate-100 disabled:text-slate-400"
+                        />
+                        <span className="text-xs font-bold text-slate-500">%</span>
+                      </div>
+                      <span className="text-sm font-black font-mono tabular-nums text-slate-900">
+                        {c.on ? `+ ₹${formatBillAmount(amt)}` : '—'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Other adjustments & deductions */}
+          <div className="space-y-3 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">Adjustments / Overtime / Deductions</h3>
-                <p className="text-[10px] font-mono text-slate-400">Use minus (-) for client deductions</p>
+                <p className="text-[10px] font-mono text-slate-400">
+                  Choose Add (+) or Deduct (&minus;) and type the amount without a minus sign
+                </p>
               </div>
               {!locked && (
-                <button
-                  type="button"
-                  onClick={() => setAdjustments((p) => [...p, { label: '', amount: 0 }])}
-                  className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus size={14} /> Add
-                </button>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustments((p) => [...p, { label: '', amount: 0, kind: 'ADDITION' }])}
+                    className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus size={14} /> Addition
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjustments((p) => [...p, { label: 'Advance Deduction', amount: 0, kind: 'DEDUCTION' }])}
+                    className="px-3 py-1 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus size={14} /> Deduction
+                  </button>
+                </div>
               )}
             </div>
-            {adjustments.map((a, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <input
-                  className={`${inputStyle} flex-1`}
-                  placeholder="e.g. Overtime or Material Allowance"
-                  value={a.label}
-                  disabled={locked}
-                  onChange={(e) => patchAdj(i, { label: e.target.value })}
-                />
-                <input
-                  type="number"
-                  className={`${inputStyle} w-32 text-right font-mono font-bold`}
-                  placeholder="₹ Amount"
-                  value={a.amount || ''}
-                  disabled={locked}
-                  onChange={(e) => patchAdj(i, { amount: Number(e.target.value) })}
-                />
-                {!locked && (
-                  <button onClick={() => setAdjustments((p) => p.filter((_, idx) => idx !== i))} className="p-2 text-slate-400 hover:text-red-700">
-                    <Trash2 size={16} />
-                  </button>
-                )}
-              </div>
-            ))}
+            {adjustments.map((a, i) => {
+              const kind: AdjKind = adjKind(a) === 'DEDUCTION' ? 'DEDUCTION' : 'ADDITION';
+              const abs = Math.abs(Number(a.amount) || 0);
+              return (
+                <div key={i} className="flex items-center gap-2">
+                  <select
+                    value={kind}
+                    disabled={locked}
+                    onChange={(e) => {
+                      const k = e.target.value as AdjKind;
+                      patchAdj(i, { kind: k, amount: k === 'DEDUCTION' ? -abs : abs });
+                    }}
+                    className={`h-10 px-2 rounded-xl border text-xs font-bold outline-none cursor-pointer ${
+                      kind === 'DEDUCTION' ? 'border-red-300 bg-red-50 text-red-700' : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    <option value="ADDITION">Add (+)</option>
+                    <option value="DEDUCTION">Deduct (−)</option>
+                  </select>
+                  <input
+                    className={`${inputStyle} flex-1`}
+                    placeholder={kind === 'DEDUCTION' ? 'e.g. Advance Deduction / Penalty' : 'e.g. Overtime or Material Allowance'}
+                    value={a.label}
+                    disabled={locked}
+                    onChange={(e) => patchAdj(i, { label: e.target.value })}
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    className={`${inputStyle} w-32 text-right font-mono font-bold`}
+                    placeholder="₹ Amount"
+                    value={abs || ''}
+                    disabled={locked}
+                    onChange={(e) => {
+                      const v = Math.abs(Number(e.target.value) || 0);
+                      patchAdj(i, { kind, amount: kind === 'DEDUCTION' ? -v : v });
+                    }}
+                  />
+                  {!locked && (
+                    <button
+                      type="button"
+                      onClick={() => setAdjustments((p) => p.filter((_, idx) => idx !== i))}
+                      className="p-2 text-slate-400 hover:text-red-700"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           {/* Invoice Notes / Remarks (Prints in Bottom-Left Box) */}
@@ -834,10 +1147,10 @@ function BillingContent() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
-                  Invoice Notes / Remarks (Prints in Bold)
+                  Invoice Notes / Remarks (Separate Notes Block)
                 </h3>
                 <p className="text-[10px] font-mono text-slate-400">
-                  Appears in bold inside the bottom-left box of the printed invoice
+                  Prints in its own Notes block (not inside the Compliance box)
                 </p>
               </div>
               {!locked && (
@@ -870,11 +1183,41 @@ function BillingContent() {
           </div>
 
           {/* Grand Total */}
-          <div className="flex items-center justify-between rounded-2xl bg-slate-950 text-white p-5 shadow-inner">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Grand Total Payable</span>
-            <span className="text-2xl font-black tabular-nums text-amber-400 font-mono">
-              ₹{formatBillAmount(totals.grandTotal)}
-            </span>
+          <div className="rounded-2xl bg-slate-950 text-white p-5 shadow-inner space-y-3">
+            <div className="space-y-1 text-xs font-mono text-slate-300">
+              <div className="flex justify-between">
+                <span>Total Duties</span>
+                <span className="font-bold text-white">{fmtDuty(totalDuties)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Total Basic Amount</span>
+                <span className="font-bold text-white">₹{formatBillAmount(totals.totalValue)}</span>
+              </div>
+              {statutoryTotal > 0 && (
+                <div className="flex justify-between">
+                  <span>+ Compliance (PF / ESIC)</span>
+                  <span className="font-bold text-white">₹{formatBillAmount(statutoryTotal)}</span>
+                </div>
+              )}
+              {addTotal > 0 && (
+                <div className="flex justify-between">
+                  <span>+ Additions / Overtime</span>
+                  <span className="font-bold text-white">₹{formatBillAmount(addTotal)}</span>
+                </div>
+              )}
+              {dedTotal > 0 && (
+                <div className="flex justify-between text-red-300">
+                  <span>&minus; Deductions</span>
+                  <span className="font-bold">&minus; ₹{formatBillAmount(dedTotal)}</span>
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-between border-t border-slate-800 pt-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Grand Total Payable</span>
+              <span className="text-2xl font-black tabular-nums text-amber-400 font-mono">
+                ₹{formatBillAmount(totals.grandTotal)}
+              </span>
+            </div>
           </div>
 
           {/* Action Buttons */}

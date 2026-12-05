@@ -3,10 +3,19 @@ import {
   billMonthLabel,
   calculateBill,
   formatBillAmount,
-  formatBillDate,
-  type BillAdjustment,
-  type BillItem
+  formatBillDate
 } from './invoice';
+import {
+  adjKind,
+  fmtDuty,
+  isHourLine,
+  lineDuties,
+  lineHours,
+  shiftOf,
+  toCalcItems,
+  type BillAdj,
+  type BillLine
+} from './billHours';
 import { buildUpiQrSvg } from './upiQr';
 
 export interface BillBank {
@@ -37,8 +46,8 @@ export interface BillDocument {
   billMonth: string;
   clientName: string;
   clientAddress: string;
-  items: BillItem[];
-  adjustments: BillAdjustment[];
+  items: BillLine[];
+  adjustments: BillAdj[];
   notes?: string;
 }
 
@@ -158,6 +167,7 @@ const CSS = `
   .items th:first-child, .items td:first-child { border-left: 0; }
   .items td { padding: 0 6px; height: ${ROW_HEIGHT_MM}mm; vertical-align: middle; text-align: center; font-size: 11.5px; }
   .items td.desc { text-align: left; font-weight: 700; padding-left: 10px; white-space: normal; }
+  .items td .sub { display: block; font-size: 9px; font-weight: 400; color: #444; line-height: 1.15; }
   .items td.amt { text-align: right; padding-right: 10px; }
   .items tr.filler td { padding: 0; }
   .items tr.total td { height: 8mm; border-top: 1px solid ${NAVY}; font-weight: 700; }
@@ -168,25 +178,29 @@ const CSS = `
   /* ---------- compliance + summary ---------- */
   .calc-row { display: flex; justify-content: space-between; gap: 10mm; margin-top: 5mm; align-items: flex-start; }
   .comp { width: 46%; }
-  .comp .box { min-height: 30mm; display: flex; flex-direction: column; justify-content: space-between; }
+  .comp .box { min-height: 18mm; }
   .comp th { font-size: 11px; font-weight: 800; padding: 4px 6px; text-align: center; border-bottom: 1px solid #cbd5e1; }
   .comp td { font-size: 11px; padding: 5px 6px; text-align: center; }
   .comp td.type { font-weight: 800; }
   .comp td.amt { text-align: right; padding-right: 10px; }
-  .notes-in-box {
+
+  /* separate Notes block (no longer printed inside the Compliance box) */
+  .notes-block { margin-top: 4mm; }
+  .notes-block .notes-box {
     padding: 6px 8px;
-    border-top: 1px dashed ${NAVY};
     font-size: 11px;
     font-weight: 800;
     color: #000;
     white-space: pre-wrap;
     line-height: 1.35;
+    min-height: 14mm;
   }
 
   .summary { width: 47%; border: 1px solid ${NAVY}; }
   .summary .s-head td { background: ${NAVY}; color: #fff; font-weight: 800; font-size: 12.5px; padding: 4px 6px; }
   .summary td { font-size: 13px; padding: 4px 6px; height: 7.5mm; }
   .summary td.amt { text-align: right; width: 34%; padding-right: 10px; }
+  .summary tr.ded td { color: #b00020; }
   .summary tr.grand td { background: ${NAVY}; color: #fff; font-weight: 800; font-size: 14.5px; height: 9mm; }
   .summary tr.grand td.amt { background: ${GOLD_BRIGHT}; color: #000; }
 
@@ -246,7 +260,8 @@ export const buildBillHtml = (
   company: BillCompany,
   opts: { autoPrint?: boolean } = {}
 ): string => {
-  const totals = calculateBill(doc.items, doc.adjustments);
+  // Hourly lines are billed as Total Hours x Hourly Rate; duties (hours / shift) are shown separately.
+  const totals = calculateBill(toCalcItems(doc.items), doc.adjustments);
   const monthLabel = billMonthLabel(doc.billMonth);
   const heading = `SERVICE INVOICE ${monthLabel}`.trim();
   const bank = company.bank ?? DEFAULT_BANK;
@@ -264,23 +279,35 @@ export const buildBillHtml = (
   // Fallback to an uploaded static QR image only if the UPI ID is missing/invalid
   const staticQrUrl = !upiQrSvg && company.qrUrl ? company.qrUrl : '';
 
-  const visibleItems = totals.items.filter((it) => it.description.trim() || it.totalDays || it.rate);
+  const merged = totals.items.map((calc, i) => ({ calc, src: doc.items[i] as BillLine | undefined }));
+  const visible = merged.filter(({ calc }) => calc.description.trim() || calc.totalDays || calc.rate);
+  const anyHourly = visible.some(({ src }) => isHourLine(src));
+  const dutiesOf = (calc: any, src?: BillLine): number => (src ? lineDuties(src) : Number(calc.totalDays) || 0);
+  const totalDuties = visible.reduce((sum, { calc, src }) => sum + dutiesOf(calc, src), 0);
 
-  const rows = visibleItems
-    .map(
-      (it, i) => `
+  const rows = visible
+    .map(({ calc, src }, i) => {
+      const hourly = Boolean(src && isHourLine(src));
+      const daysCell =
+        hourly && src
+          ? `${esc(fmtDuty(lineDuties(src)))}<span class="sub">${esc(fmtDuty(lineHours(src)))} hrs ÷ ${shiftOf(src)}</span>`
+          : esc(formatBillAmount(calc.totalDays));
+      const rateCell = hourly
+        ? `${esc(formatBillAmount(calc.rate))}<span class="sub">per hour</span>`
+        : esc(formatBillAmount(calc.rate));
+      return `
       <tr>
         <td>${i + 1}</td>
-        <td class="desc">${esc(it.description)}</td>
-        <td>${esc(formatBillAmount(it.totalDays))}</td>
-        <td>${esc(it.qty)}</td>
-        <td>${esc(formatBillAmount(it.rate))}</td>
-        <td class="amt">${esc(formatBillAmount(it.amount))}</td>
-      </tr>`
-    )
+        <td class="desc">${esc(calc.description)}</td>
+        <td>${daysCell}</td>
+        <td>${esc(calc.qty)}</td>
+        <td>${rateCell}</td>
+        <td class="amt">${esc(formatBillAmount(calc.amount))}</td>
+      </tr>`;
+    })
     .join('');
 
-  const fillerMm = Math.max(0, MIN_BODY_HEIGHT_MM - visibleItems.length * ROW_HEIGHT_MM);
+  const fillerMm = Math.max(0, MIN_BODY_HEIGHT_MM - visible.length * ROW_HEIGHT_MM);
 
   const colgroup = `
     <colgroup>
@@ -293,8 +320,12 @@ export const buildBillHtml = (
     </colgroup>`;
 
   const adjustments = doc.adjustments.filter((a) => a.label.trim() || a.amount);
+  const statutory = adjustments.filter((a) => ['PF', 'ESIC'].includes(adjKind(a)));
+  const additions = adjustments.filter((a) => adjKind(a) === 'ADDITION');
+  const deductions = adjustments.filter((a) => adjKind(a) === 'DEDUCTION');
+  const notesText = (doc.notes || '').trim();
 
-  const complianceRows = adjustments
+  const complianceRows = statutory
     .map(
       (a) => `
       <tr>
@@ -304,12 +335,22 @@ export const buildBillHtml = (
     )
     .join('');
 
-  const summaryRows = adjustments
+  const summaryRows = [...statutory, ...additions]
     .map(
       (a) => `
       <tr>
         <td>${esc(a.label)}</td>
         <td class="amt">${esc(formatBillAmount(a.amount))}</td>
+      </tr>`
+    )
+    .join('');
+
+  const deductionRows = deductions
+    .map(
+      (a) => `
+      <tr class="ded">
+        <td>Less: ${esc(a.label || 'Deduction')}</td>
+        <td class="amt">- ${esc(formatBillAmount(Math.abs(Number(a.amount) || 0)))}</td>
       </tr>`
     )
     .join('');
@@ -391,9 +432,9 @@ export const buildBillHtml = (
             <tr>
               <th>S.No.</th>
               <th>Description</th>
-              <th>Total Days</th>
+              <th>Total Duties</th>
               <th>Qty</th>
-              <th>Per day Rate</th>
+              <th>${anyHourly ? 'Rate (Day / Hr)' : 'Per day Rate'}</th>
               <th>Amount (₹)</th>
             </tr>
           </thead>
@@ -403,7 +444,7 @@ export const buildBillHtml = (
             <tr class="total">
               <td class="blank"></td>
               <td class="blank"></td>
-              <td>${esc(formatBillAmount(totals.totalDays))}</td>
+              <td>${esc(anyHourly ? fmtDuty(totalDuties) : formatBillAmount(totals.totalDays))}</td>
               <td class="lbl" colspan="2">TOTAL BASIC AMOUNT (₹)</td>
               <td class="amt">${esc(formatBillAmount(totals.totalValue))}</td>
             </tr>
@@ -414,7 +455,9 @@ export const buildBillHtml = (
       <!-- Compliance charges + Bold Notes + Summary -->
       <div class="calc-row">
         <div class="comp">
-          <div class="tab mixed">Compliance/Statutory Charges</div>
+          ${
+            complianceRows
+              ? `<div class="tab mixed">Compliance/Statutory Charges</div>
           <div class="box">
             <table>
               <thead>
@@ -422,18 +465,24 @@ export const buildBillHtml = (
               </thead>
               <tbody>${complianceRows}</tbody>
             </table>
-            ${
-              doc.notes && doc.notes.trim()
-                ? `<div class="notes-in-box">${esc(doc.notes.trim())}</div>`
-                : ''
-            }
-          </div>
+          </div>`
+              : ''
+          }
+          ${
+            notesText
+              ? `<div class="notes-block">
+            <div class="tab mixed">Notes</div>
+            <div class="box notes-box">${esc(notesText)}</div>
+          </div>`
+              : ''
+          }
         </div>
 
         <table class="summary">
           <tr class="s-head"><td>SUMMARY</td><td class="amt">AMOUNT (₹)</td></tr>
           <tr><td>Total Basic Amount</td><td class="amt">${esc(formatBillAmount(totals.totalValue))}</td></tr>
           ${summaryRows}
+          ${deductionRows}
           <tr class="grand"><td>GRAND TOTAL (₹)</td><td class="amt">${esc(formatBillAmount(totals.grandTotal))}</td></tr>
         </table>
       </div>
