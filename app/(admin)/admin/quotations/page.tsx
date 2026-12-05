@@ -31,7 +31,15 @@ import {
 import Link from 'next/link';
 import { getSupabase } from '@/lib/supabaseBrowser';
 import { ShiftType, RelieverType } from '@/lib/billingMath';
-import QuotationDocket, { PageNo, DocketCompanyInfo } from '@/components/admin/QuotationDocket';
+import QuotationDocket, {
+  PageNo,
+  DocketCompanyInfo,
+  OptionalWageOptions,
+  BONUS_PERCENT,
+  NATIONAL_HOLIDAY_PERCENT,
+  getDocketPageCount,
+  getRatePageCount
+} from '@/components/admin/QuotationDocket';
 import SurveyTransmittalLetter from '@/components/admin/SurveyTransmittalLetter';
 
 const COMPANY_DEFAULTS: DocketCompanyInfo = {
@@ -51,7 +59,6 @@ const COMPANY_DEFAULTS: DocketCompanyInfo = {
   panNumber: 'AQRPD0652Q'
 };
 
-const ALL_PAGES: PageNo[] = [1, 2, 3, 4, 5];
 const MAX_POSTS_PER_ROLE = 999;
 const PRINT_ROOT_ID = 'vsf-print-root';
 const PRINT_MODE_CLASS = 'vsf-print-mode';
@@ -121,16 +128,21 @@ const buildComplianceStatutory = (
   relType: RelieverType,
   relVal: number,
   uniform: number,
-  marginPct: number
+  marginPct: number,
+  extras: OptionalWageOptions = {}
 ) => {
-  const epf = hasEpf ? round2(basic * 0.13) : 0;
-  const esic = hasEsic ? round2(basic * 0.0325) : 0;
+  // Optional components (admin ticks them): % of Basic minimum wages
+  const bonus = extras.addBonus ? round2((basic * BONUS_PERCENT) / 100) : 0;
+  const nationalHoliday = extras.addNationalHoliday ? round2((basic * NATIONAL_HOLIDAY_PERCENT) / 100) : 0;
   const overtime = shift === '12_HOURS' ? round2(basic * 0.35) : 0;
   const reliever = computeReliever(basic, relType, relVal);
   const gross = round2(basic + overtime + reliever);
-  const subtotal = round2(gross + epf + esic + uniform);
+  // EPF & ESIC are charged on the sub-total (Basic + Overtime + Reliever), not on Basic alone
+  const epf = hasEpf ? round2(gross * 0.13) : 0;
+  const esic = hasEsic ? round2(gross * 0.0325) : 0;
+  const subtotal = round2(gross + epf + esic + bonus + nationalHoliday + uniform);
   const serviceCharge = round2((subtotal * marginPct) / 100);
-  return { basic, gross, overtime, reliever, epf, esic, uniform, subtotal, serviceCharge, grandTotal: round2(subtotal + serviceCharge) };
+  return { basic, gross, overtime, reliever, epf, esic, bonus, nationalHoliday, uniform, subtotal, serviceCharge, grandTotal: round2(subtotal + serviceCharge) };
 };
 
 /** Flat model: Basic wages + ONLY the components ticked in the flat options */
@@ -140,16 +152,20 @@ const buildFlatStatutory = (
   opts: FlatSubOptions,
   relType: RelieverType,
   relVal: number,
-  marginPct: number
+  marginPct: number,
+  extras: OptionalWageOptions = {}
 ) => {
   const reliever = opts.addReliever ? computeReliever(base, relType, relVal) : 0;
-  const epf = opts.addEpf ? round2(base * 0.13) : 0;
-  const esic = opts.addEsic ? round2(base * 0.0325) : 0;
+  const bonus = extras.addBonus ? round2((base * BONUS_PERCENT) / 100) : 0;
+  const nationalHoliday = extras.addNationalHoliday ? round2((base * NATIONAL_HOLIDAY_PERCENT) / 100) : 0;
   const kit = opts.addUniform ? uniform : 0;
   const gross = round2(base + reliever);
-  const subtotal = round2(gross + epf + esic + kit);
+  // EPF & ESIC on Basic + Reliever (when ticked), not on Basic alone
+  const epf = opts.addEpf ? round2(gross * 0.13) : 0;
+  const esic = opts.addEsic ? round2(gross * 0.0325) : 0;
+  const subtotal = round2(gross + epf + esic + bonus + nationalHoliday + kit);
   const serviceCharge = opts.addServiceCharge ? round2((subtotal * marginPct) / 100) : 0;
-  return { basic: base, gross, overtime: 0, reliever, epf, esic, uniform: kit, subtotal, serviceCharge, grandTotal: round2(subtotal + serviceCharge) };
+  return { basic: base, gross, overtime: 0, reliever, epf, esic, bonus, nationalHoliday, uniform: kit, subtotal, serviceCharge, grandTotal: round2(subtotal + serviceCharge) };
 };
 
 const normaliseIndianMobile = (raw: string): string => (raw || '').replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, '');
@@ -228,6 +244,18 @@ const PRINT_CSS = `
   }
 `;
 
+const StepHeader = ({ n, title, hint }: { n: number; title: string; hint?: string }) => (
+  <div className="flex items-center gap-3 pt-1">
+    <span className="h-6 w-6 shrink-0 rounded-full bg-red-700 text-white text-[11px] font-black flex items-center justify-center">
+      {n}
+    </span>
+    <div className="min-w-0">
+      <h3 className="text-[13px] font-black uppercase leading-tight text-slate-900">{title}</h3>
+      {hint ? <p className="text-[11px] text-slate-500">{hint}</p> : null}
+    </div>
+  </div>
+);
+
 export default function QuotationsPage() {
   const supabase = useMemo(() => getSupabase(), []);
 
@@ -261,6 +289,12 @@ export default function QuotationsPage() {
     addEpf: false,
     addEsic: false,
     addUniform: false
+  });
+
+  // Optional wage components (Bonus / National & paid holiday): added to every position only when ticked
+  const [optionalWages, setOptionalWages] = useState<OptionalWageOptions>({
+    addBonus: false,
+    addNationalHoliday: false
   });
 
   const [proposalSubject, setProposalSubject] = useState('Deployment of Security Guarding & Facility Management Operations');
@@ -515,10 +549,10 @@ export default function QuotationsPage() {
       extra?: Record<string, any>;
     }) => {
       const comp = buildComplianceStatutory(
-        p.basic, p.shift, p.hasEpf, p.hasEsic, p.relieverType, p.relieverCustomValue, p.uniform, serviceChargePercent
+        p.basic, p.shift, p.hasEpf, p.hasEsic, p.relieverType, p.relieverCustomValue, p.uniform, serviceChargePercent, optionalWages
       );
       const flat = buildFlatStatutory(
-        p.flatRate, p.uniform, flatSubOptions, p.relieverType, p.relieverCustomValue, serviceChargePercent
+        p.flatRate, p.uniform, flatSubOptions, p.relieverType, p.relieverCustomValue, serviceChargePercent, optionalWages
       );
       const statutory = billingModel === 'COMPLIANCE' ? comp : flat;
       const perHeadRate = statutory.grandTotal;
@@ -604,11 +638,28 @@ export default function QuotationsPage() {
     });
 
     return lines;
-  }, [viewMode, selectedProposal, editingProposalId, enabledPresets, presetConfigs, customRoles, billingModel, flatSubOptions, serviceChargePercent, liveServiceMatrix]);
+  }, [viewMode, selectedProposal, editingProposalId, enabledPresets, presetConfigs, customRoles, billingModel, flatSubOptions, serviceChargePercent, liveServiceMatrix, optionalWages]);
 
   const totalMonthlyBilling = useMemo(() => {
     return round2(activeChosenServices.reduce((acc: number, item: any) => acc + (item.lineTotal || 0), 0));
   }, [activeChosenServices]);
+
+  // Docket length depends on the roles chosen: security rates, a separate housekeeping rate page, and
+  // continuation pages when there are many roles.
+  const ratePageCount = useMemo(() => getRatePageCount(activeChosenServices), [activeChosenServices]);
+  const docketPageCount = useMemo(() => getDocketPageCount(activeChosenServices), [activeChosenServices]);
+  const docketPages = useMemo<PageNo[]>(
+    () => Array.from({ length: docketPageCount }, (_, i) => i + 1),
+    [docketPageCount]
+  );
+  const ratePages = useMemo<PageNo[]>(
+    () => Array.from({ length: ratePageCount }, (_, i) => i + 2),
+    [ratePageCount]
+  );
+
+  useEffect(() => {
+    if (typeof activePageTab === 'number' && activePageTab > docketPageCount) setActivePageTab('ALL');
+  }, [activePageTab, docketPageCount]);
 
   const effectiveBillingModel =
     viewMode === 'PREVIEW' && selectedProposal?.billing_model && !editingProposalId
@@ -651,6 +702,7 @@ export default function QuotationsPage() {
     setEnabledPresets({ GUARD: true, SUPERVISOR: false, GUNMAN: false, HOUSEKEEPING: false });
     setCustomRoles([]);
     setFlatSubOptions({ addReliever: true, addServiceCharge: true, addEpf: false, addEsic: false, addUniform: false });
+    setOptionalWages({ addBonus: false, addNationalHoliday: false });
     setActivePageTab('ALL');
     setViewMode('BUILDER');
   };
@@ -671,6 +723,11 @@ export default function QuotationsPage() {
     if (prop.flat_sub_options) {
       setFlatSubOptions((prev) => ({ ...prev, addReliever: false, ...prop.flat_sub_options }));
     }
+
+    // Restore the optional Bonus / National holiday ticks from the amounts saved with the positions
+    const savedHas = (key: 'bonus' | 'nationalHoliday') =>
+      Array.isArray(prop.service_items) && prop.service_items.some((it: any) => Number(it?.statutory?.[key]) > 0);
+    setOptionalWages({ addBonus: savedHas('bonus'), addNationalHoliday: savedHas('nationalHoliday') });
 
     if (prop.visit_date) {
       setInspectedVisitDate(prop.visit_date);
@@ -875,7 +932,7 @@ export default function QuotationsPage() {
 
   const handlePrintDocket = (pageTarget: 'ALL' | 'RATE' | PageNo) => {
     setPrintModeType('DOCKET');
-    const pages: PageNo[] = pageTarget === 'ALL' ? ALL_PAGES : [pageTarget === 'RATE' ? 2 : pageTarget];
+    const pages: PageNo[] = pageTarget === 'ALL' ? docketPages : pageTarget === 'RATE' ? ratePages : [pageTarget];
     printRequestedRef.current = true;
     setPrintPages(pages);
   };
@@ -968,7 +1025,7 @@ export default function QuotationsPage() {
   }, [printPages, docClientName, docRef, printModeType]);
 
   const visiblePages: PageNo[] = activePageTab === 'ALL'
-    ? ALL_PAGES
+    ? docketPages
     : activePageTab === 'COVER_LETTER'
       ? ['COVER_LETTER' as any]
       : [activePageTab];
@@ -1002,6 +1059,8 @@ export default function QuotationsPage() {
     (flatSubOptions.addReliever ? ' + Reliever' : '') +
     (flatSubOptions.addEpf ? ' + EPF (13%)' : '') +
     (flatSubOptions.addEsic ? ' + ESIC (3.25%)' : '') +
+    (optionalWages.addBonus ? ` + Bonus (${BONUS_PERCENT}%)` : '') +
+    (optionalWages.addNationalHoliday ? ` + National Holiday (${NATIONAL_HOLIDAY_PERCENT}%)` : '') +
     (flatSubOptions.addUniform ? ' + Uniform' : '') +
     (flatSubOptions.addServiceCharge ? ` + Service Charge (${serviceChargePercent}%)` : '');
 
@@ -1084,101 +1143,8 @@ export default function QuotationsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-3xl p-4 sm:p-8 shadow-xs space-y-6">
 
-            {/* Model Selector Bar */}
-            <div className="p-4 rounded-2xl border bg-slate-50 border-slate-200 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-xs font-black text-slate-900 uppercase flex items-center gap-2">
-                    <Layers size={15} className="text-red-700" />
-                    <span>Commercial Rate Model</span>
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Switch between statutory compliance wage schedules or customizable flat contracts.
-                  </p>
-                </div>
-
-                <div className="bg-white p-1 rounded-xl border border-slate-200 flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setBillingModel('COMPLIANCE')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase transition cursor-pointer flex items-center gap-1.5 ${
-                      billingModel === 'COMPLIANCE' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <ShieldCheck size={13} className={billingModel === 'COMPLIANCE' ? 'text-amber-300' : 'text-slate-400'} />
-                    <span>Statutory PSARA</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setBillingModel('FLAT')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase transition cursor-pointer flex items-center gap-1.5 ${
-                      billingModel === 'FLAT' ? 'bg-red-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Percent size={13} />
-                    <span>Flat Rate Options</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Sub-Options for Flat Rate: choose exactly which components go into the rate */}
-              {billingModel === 'FLAT' && (
-                <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5 animate-in fade-in duration-150">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono font-bold uppercase text-amber-950 block">
-                      Choose what is included in the flat rate:
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {flatPresets.map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          onClick={() => setFlatSubOptions(preset.opts)}
-                          className="px-2 py-0.5 text-[9px] font-mono font-bold uppercase rounded-md bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 transition cursor-pointer"
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-bold">
-                    <label className="p-2 rounded-xl border bg-white border-amber-400 text-slate-900 flex items-center gap-2 cursor-not-allowed">
-                      <input type="checkbox" checked disabled className="rounded text-red-700" />
-                      <span>Basic Wages (always)</span>
-                    </label>
-
-                    {flatToggleItems.map(({ key, label }) => (
-                      <label
-                        key={key}
-                        className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
-                          flatSubOptions[key] ? 'bg-white border-amber-400 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={flatSubOptions[key]}
-                          onChange={(e) => setFlatSubOptions((prev) => ({ ...prev, [key]: e.target.checked }))}
-                          className="rounded text-red-700"
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-
-                  {/* Formula Preview Helper */}
-                  <div className="pt-1.5 border-t border-amber-200/80 flex items-center justify-between gap-2 text-[10.5px] font-mono text-amber-900">
-                    <span>
-                      Rate = <strong>{flatFormulaText}</strong>
-                    </span>
-                    <span className="font-bold text-red-700 shrink-0">Shown on quotation</span>
-                  </div>
-                </div>
-              )}
-            </div>
-
             <form onSubmit={handleSaveProposal} className="space-y-5">
+              <StepHeader n={1} title="Client details" hint="Pick an existing client / visit or type the details." />
               {/* Account Dropdown */}
               <div className="space-y-2 bg-slate-50/70 p-4 border border-slate-200 rounded-2xl">
                 <div className="flex items-center justify-between">
@@ -1274,70 +1240,64 @@ export default function QuotationsPage() {
                 </div>
               </div>
 
-              {/* Commercial Meta Fields */}
-              <div className="p-4 bg-[#FBFBF9] border border-slate-200 rounded-2xl grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">
-                    Inspection Visit Date
-                  </label>
-                  <input
-                    type="date"
-                    value={inspectedVisitDate}
-                    onChange={(e) => setInspectedVisitDate(e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold font-mono text-slate-800 outline-none"
-                  />
+              <StepHeader n={2} title="Quote terms" hint="Validity, payment terms, subject and service charge." />
+              <div className="p-4 bg-[#FBFBF9] border border-slate-200 rounded-2xl space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">Quote Validity</label>
+                    <select
+                      value={validityDays}
+                      onChange={(e) => setValidityDays(Number(e.target.value))}
+                      className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
+                    >
+                      <option value={15}>15 Days</option>
+                      <option value={30}>30 Days (Standard)</option>
+                      <option value={60}>60 Days</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">Payment Terms</label>
+                    <select
+                      value={paymentTermsDays}
+                      onChange={(e) => setPaymentTermsDays(Number(e.target.value))}
+                      className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
+                    >
+                      <option value={7}>Within 7 Days (Standard)</option>
+                      <option value={15}>Within 15 Days</option>
+                      <option value={30}>Within 30 Days</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
+                      <span>Service Charge (%)</span>
+                      <span className="flex gap-1">
+                        {[5, 8, 10, 12].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setServiceChargePercent(m)}
+                            className={`text-[8.5px] px-1 rounded ${serviceChargePercent === m ? 'bg-red-700 text-white' : 'bg-slate-200 text-slate-700'}`}
+                          >
+                            {m}%
+                          </button>
+                        ))}
+                      </span>
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={serviceChargePercent}
+                      onChange={(e) => setServiceChargePercent(Number(e.target.value))}
+                      className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold font-mono text-slate-800 outline-none"
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">
-                    Visit Time Slot
-                  </label>
-                  <select
-                    value={visitTimeSlot}
-                    onChange={(e) => setVisitTimeSlot(e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none cursor-pointer"
-                  >
-                    <option value="10:00 AM – 12:30 PM">10:00 AM – 12:30 PM (Morning)</option>
-                    <option value="11:00 AM – 01:30 PM">11:00 AM – 01:30 PM (Standard)</option>
-                    <option value="02:30 PM – 04:30 PM">02:30 PM – 04:30 PM (Afternoon)</option>
-                    <option value="04:00 PM – 06:00 PM">04:00 PM – 06:00 PM (Evening)</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">
-                    Payment Terms
-                  </label>
-                  <select
-                    value={paymentTermsDays}
-                    onChange={(e) => setPaymentTermsDays(Number(e.target.value))}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
-                  >
-                    <option value={7}>Within 7 Days (Standard)</option>
-                    <option value={15}>Within 15 Days</option>
-                    <option value={30}>Within 30 Days</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">
-                    Quote Validity
-                  </label>
-                  <select
-                    value={validityDays}
-                    onChange={(e) => setValidityDays(Number(e.target.value))}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
-                  >
-                    <option value={15}>15 Days</option>
-                    <option value={30}>30 Days (Standard)</option>
-                    <option value={60}>60 Days</option>
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2 space-y-1 pt-1">
-                  <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">
-                    Proposal Subject Heading
-                  </label>
+                  <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">Proposal Subject Heading</label>
                   <input
                     value={proposalSubject}
                     onChange={(e) => setProposalSubject(e.target.value)}
@@ -1345,38 +1305,183 @@ export default function QuotationsPage() {
                   />
                 </div>
 
-                <div className="sm:col-span-2 space-y-1 pt-1">
-                  <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
-                    <span>Service Charge (%)</span>
-                    <div className="flex gap-1">
-                      {[5, 8, 10, 12].map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => setServiceChargePercent(m)}
-                          className={`text-[8.5px] px-1 rounded ${serviceChargePercent === m ? 'bg-red-700 text-white' : 'bg-slate-200 text-slate-700'}`}
-                        >
-                          {m}%
-                        </button>
-                      ))}
+                <details className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                  <summary className="cursor-pointer text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    Site-visit details (optional) &bull; {inspectedVisitDate || 'no date'} &bull; {visitTimeSlot}
+                  </summary>
+                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">Inspection Visit Date</label>
+                      <input
+                        type="date"
+                        value={inspectedVisitDate}
+                        onChange={(e) => setInspectedVisitDate(e.target.value)}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold font-mono text-slate-800 outline-none"
+                      />
                     </div>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={50}
-                    value={serviceChargePercent}
-                    onChange={(e) => setServiceChargePercent(Number(e.target.value))}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold font-mono text-slate-800 outline-none"
-                  />
+                    <div className="space-y-1">
+                      <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">Visit Time Slot</label>
+                      <select
+                        value={visitTimeSlot}
+                        onChange={(e) => setVisitTimeSlot(e.target.value)}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none cursor-pointer"
+                      >
+                        <option value="10:00 AM – 12:30 PM">10:00 AM – 12:30 PM (Morning)</option>
+                        <option value="11:00 AM – 01:30 PM">11:00 AM – 01:30 PM (Standard)</option>
+                        <option value="02:30 PM – 04:30 PM">02:30 PM – 04:30 PM (Afternoon)</option>
+                        <option value="04:00 PM – 06:00 PM">04:00 PM – 06:00 PM (Evening)</option>
+                      </select>
+                    </div>
+                  </div>
+                </details>
+              </div>
+
+              <StepHeader n={3} title="Rate model & wage options" hint="Statutory or flat rate, plus optional Bonus / National holiday." />
+            {/* Rate model + optional wage components */}
+            <div className="p-4 rounded-2xl border bg-slate-50 border-slate-200 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-black text-slate-900 uppercase flex items-center gap-2">
+                    <Layers size={15} className="text-red-700" />
+                    <span>Commercial Rate Model</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Switch between statutory compliance wage schedules or customizable flat contracts.
+                  </p>
+                </div>
+
+                <div className="bg-white p-1 rounded-xl border border-slate-200 flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setBillingModel('COMPLIANCE')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase transition cursor-pointer flex items-center gap-1.5 ${
+                      billingModel === 'COMPLIANCE' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <ShieldCheck size={13} className={billingModel === 'COMPLIANCE' ? 'text-amber-300' : 'text-slate-400'} />
+                    <span>Statutory PSARA</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setBillingModel('FLAT')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase transition cursor-pointer flex items-center gap-1.5 ${
+                      billingModel === 'FLAT' ? 'bg-red-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Percent size={13} />
+                    <span>Flat Rate Options</span>
+                  </button>
                 </div>
               </div>
 
+              {/* Sub-Options for Flat Rate: choose exactly which components go into the rate */}
+              {billingModel === 'FLAT' && (
+                <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5 animate-in fade-in duration-150">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono font-bold uppercase text-amber-950 block">
+                      Choose what is included in the flat rate:
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {flatPresets.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => setFlatSubOptions(preset.opts)}
+                          className="px-2 py-0.5 text-[9px] font-mono font-bold uppercase rounded-md bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 transition cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-bold">
+                    <label className="p-2 rounded-xl border bg-white border-amber-400 text-slate-900 flex items-center gap-2 cursor-not-allowed">
+                      <input type="checkbox" checked disabled className="rounded text-red-700" />
+                      <span>Basic Wages (always)</span>
+                    </label>
+
+                    {flatToggleItems.map(({ key, label }) => (
+                      <label
+                        key={key}
+                        className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
+                          flatSubOptions[key] ? 'bg-white border-amber-400 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={flatSubOptions[key]}
+                          onChange={(e) => setFlatSubOptions((prev) => ({ ...prev, [key]: e.target.checked }))}
+                          className="rounded text-red-700"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  {/* Formula Preview Helper */}
+                  <div className="pt-1.5 border-t border-amber-200/80 flex items-center justify-between gap-2 text-[10.5px] font-mono text-amber-900">
+                    <span>
+                      Rate = <strong>{flatFormulaText}</strong>
+                    </span>
+                    <span className="font-bold text-red-700 shrink-0">Shown on quotation</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Optional wage components: apply to every position (both Statutory and Flat models) when ticked */}
+              <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono font-bold uppercase text-emerald-950 block">
+                    Optional wage components (tick to add to every position):
+                  </span>
+                  <span className="text-[9.5px] font-mono text-emerald-800">Calculated on Basic wages, before service charge</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-bold">
+                  <label
+                    className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
+                      optionalWages.addBonus ? 'bg-white border-emerald-500 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!!optionalWages.addBonus}
+                      onChange={(e) => setOptionalWages((prev) => ({ ...prev, addBonus: e.target.checked }))}
+                      className="rounded text-emerald-700"
+                    />
+                    <span>+ Bonus ({BONUS_PERCENT}% of Basic)</span>
+                  </label>
+
+                  <label
+                    className={`p-2 rounded-xl border transition cursor-pointer flex items-center gap-2 ${
+                      optionalWages.addNationalHoliday ? 'bg-white border-emerald-500 text-slate-900 shadow-2xs' : 'bg-white/60 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!!optionalWages.addNationalHoliday}
+                      onChange={(e) => setOptionalWages((prev) => ({ ...prev, addNationalHoliday: e.target.checked }))}
+                      className="rounded text-emerald-700"
+                    />
+                    <span>+ National / Paid Holiday ({NATIONAL_HOLIDAY_PERCENT}% of Basic)</span>
+                  </label>
+                </div>
+
+                <p className="text-[10.5px] font-mono text-emerald-900">
+                  Unticked = not included in the rate; the quotation then states that the statutory liability rests with the client.
+                </p>
+              </div>
+              <p className="text-[10.5px] font-mono text-slate-500">
+                EPF (13%) and ESIC (3.25%) are calculated on Basic + Overtime + Reliever (the sub-total), not on Basic alone.
+              </p>
+            </div>
+
+
               {/* Standard Roles Matrix */}
               <div className="pt-3 border-t border-slate-100 space-y-3">
-                <h4 className="text-xs font-black uppercase text-slate-900">
-                  Standard Security &amp; Facility Personnel
-                </h4>
+                <StepHeader n={4} title="Positions & headcount" hint="Tick a position, then set shift, posts and base wage." />
 
                 <div className="space-y-3">
                   {(Object.keys(liveServiceMatrix) as (keyof typeof liveServiceMatrix)[]).map((role) => {
@@ -1519,10 +1624,10 @@ export default function QuotationsPage() {
                           )}
 
                           {isChecked && (billingModel === 'COMPLIANCE' || flatSubOptions.addReliever) && (
-                            <div className="space-y-1.5 pt-2 border-t border-slate-100 bg-[#FBFBF9] p-3 rounded-xl">
-                              <label className="text-[9.5px] font-bold text-slate-700 uppercase tracking-wider block">
-                                Reliever Charges (Weekly Off)
-                              </label>
+                            <details className="space-y-1.5 border border-slate-100 bg-[#FBFBF9] p-3 rounded-xl">
+                              <summary className="cursor-pointer text-[9.5px] font-bold text-slate-700 uppercase tracking-wider">
+                                Reliever charges (weekly off) &bull; {formatINR(Number(activeItem?.statutory?.reliever) || 0)} per head &mdash; tap to edit
+                              </summary>
                               <div className="flex flex-wrap items-center gap-2">
                                 <select
                                   value={cfg.relieverType}
@@ -1576,7 +1681,7 @@ export default function QuotationsPage() {
                               <p className="text-[10px] font-mono text-slate-500">
                                 Reliever = {formatINR(Number(activeItem?.statutory?.reliever) || 0)} per head
                               </p>
-                            </div>
+                            </details>
                           )}
                         </div>
                       </div>
@@ -1729,7 +1834,8 @@ export default function QuotationsPage() {
                                     custom.relieverType,
                                     Number(custom.relieverCustomValue) || 0,
                                     Number(custom.uniformAllowance || 250),
-                                    serviceChargePercent
+                                    serviceChargePercent,
+                                    optionalWages
                                   ).grandTotal
                                 )}
                               </span>
@@ -1818,8 +1924,8 @@ export default function QuotationsPage() {
                 </div>
               )}
 
-              {/* Total & Submit */}
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row justify-between sm:items-center gap-2">
+              {/* Total & Submit (stays visible while scrolling the form) */}
+              <div className="sticky bottom-3 z-10 p-4 rounded-2xl bg-amber-50 border border-amber-300 shadow-lg flex flex-col sm:flex-row justify-between sm:items-center gap-2">
                 <div>
                   <span className="text-[10px] font-mono font-bold uppercase text-amber-900 block">
                     Total Consideration ({activeChosenServices.length} Roles Assigned)
@@ -2074,7 +2180,7 @@ export default function QuotationsPage() {
                     activePageTab === 'ALL' ? 'bg-red-700 text-white' : 'text-slate-600'
                   }`}
                 >
-                  Full 5-Page Docket
+                  {`Full ${docketPageCount}-Page Docket`}
                 </button>
 
                 <button
@@ -2088,7 +2194,7 @@ export default function QuotationsPage() {
                   <span>Survey Cover Letter</span>
                 </button>
 
-                {ALL_PAGES.map((pNum) => (
+                {docketPages.map((pNum) => (
                   <button
                     key={pNum}
                     type="button"
@@ -2131,7 +2237,7 @@ export default function QuotationsPage() {
                   className="px-3.5 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileText size={13} className="text-amber-300" />
-                  <span>Print Rate Sheet (Page 2)</span>
+                  <span>{ratePageCount > 1 ? `Print Rate Sheets (Pages 2–${ratePageCount + 1})` : 'Print Rate Sheet (Page 2)'}</span>
                 </button>
 
                 <button
@@ -2140,7 +2246,7 @@ export default function QuotationsPage() {
                   className="px-4 py-1.5 bg-red-700 hover:bg-red-800 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer size={13} className="text-amber-300" />
-                  <span>Print Full 5-Page PDF</span>
+                  <span>{`Print Full ${docketPageCount}-Page PDF`}</span>
                 </button>
               </div>
             </div>

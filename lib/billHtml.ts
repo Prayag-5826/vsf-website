@@ -7,6 +7,7 @@ import {
   type BillAdjustment,
   type BillItem
 } from './invoice';
+import { buildUpiQrSvg } from './upiQr';
 
 export interface BillBank {
   accountHolder: string;
@@ -43,11 +44,11 @@ export interface BillDocument {
 
 export const DEFAULT_BANK: BillBank = {
   accountHolder: 'Anil Dhariwal',
-  accountNumber: '5975863337',
-  bankName: 'Central Bank of India',
-  ifsc: 'CBIN0285159',
-  branch: 'Rau, Indore',
-  upi: '9826259020@centralbank'
+  accountNumber: '45308930320',
+  bankName: 'State Bank of India',
+  ifsc: 'SBIN0061537',
+  branch: 'Silicon City, Indore',
+  upi: '9826259020-8@ybl'
 };
 
 const esc = (value: unknown): string =>
@@ -207,6 +208,8 @@ const CSS = `
   .qr .tab { align-self: stretch; text-align: center; clip-path: none; padding: 3px 8px; font-size: 12px; }
   .qr .box { flex: 1; width: 100%; border-width: 1.5px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px; min-height: 36mm; }
   .qr img { max-width: 100%; max-height: 30mm; object-fit: contain; }
+  .qr .qr-svg { width: 31mm; height: 31mm; max-width: 100%; }
+  .qr .qr-svg svg { display: block; width: 100%; height: 100%; }
   .qr-amt { font-size: 9.5px; font-weight: 800; color: ${NAVY}; margin-top: 2px; }
   .sign { width: 29%; border: 1px solid ${NAVY}; border-radius: 12px; padding: 6px 8px 6px; display: flex; flex-direction: column; text-align: center; }
   .sign .for { font-size: 11px; font-weight: 800; color: ${NAVY}; text-align: left; text-transform: none; line-height: 1.3; }
@@ -248,16 +251,18 @@ export const buildBillHtml = (
   const heading = `SERVICE INVOICE ${monthLabel}`.trim();
   const bank = company.bank ?? DEFAULT_BANK;
 
-  // Dynamic UPI QR Code URL for exact bill amount & database UPI ID
+  // Dynamic UPI QR: generated locally (offline, vector) for the exact bill amount & saved UPI ID.
   const upiId = (bank.upi || '').trim();
   const payableAmount = Number(totals.grandTotal) || 0;
   const noteRef = doc.billNo ? `Invoice ${doc.billNo}` : `Service ${monthLabel}`;
-  const dynamicUpiUri = upiId
-    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(company.name)}&am=${payableAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(noteRef)}`
-    : '';
-  const qrImageSrc = dynamicUpiUri
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=${encodeURIComponent(dynamicUpiUri)}`
-    : company.qrUrl || '';
+  const upiQrSvg = buildUpiQrSvg({
+    upiId,
+    payeeName: bank.accountHolder || company.name,
+    amount: payableAmount,
+    note: noteRef
+  });
+  // Fallback to an uploaded static QR image only if the UPI ID is missing/invalid
+  const staticQrUrl = !upiQrSvg && company.qrUrl ? company.qrUrl : '';
 
   const visibleItems = totals.items.filter((it) => it.description.trim() || it.totalDays || it.rate);
 
@@ -458,7 +463,7 @@ export const buildBillHtml = (
         <div class="qr">
           <div class="tab mixed">Scan &amp; Pay</div>
           <div class="box">
-            ${qrImageSrc ? `<img src="${esc(qrImageSrc)}" alt="UPI QR">` : ''}
+            ${upiQrSvg ? `<div class="qr-svg">${upiQrSvg}</div>` : staticQrUrl ? `<img src="${esc(staticQrUrl)}" alt="UPI QR">` : ''}
             ${payableAmount > 0 ? `<div class="qr-amt">₹${esc(formatBillAmount(payableAmount))}</div>` : ''}
           </div>
         </div>

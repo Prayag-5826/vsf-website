@@ -3,7 +3,8 @@
 import React from 'react';
 import { ShiftType } from '@/lib/billingMath';
 
-export type PageNo = 1 | 2 | 3 | 4 | 5;
+/** Page numbers are dynamic: 1 = cover, then one or more rate-sheet pages, then terms, scope and acceptance. */
+export type PageNo = number;
 
 export interface DocketCompanyInfo {
   companyName: string;
@@ -30,6 +31,12 @@ export interface FlatSubOptions {
   addEpf?: boolean;
   addEsic?: boolean;
   addUniform?: boolean;
+}
+
+/** Optional wage components that the admin can tick on or off while building a quotation. */
+export interface OptionalWageOptions {
+  addBonus?: boolean;
+  addNationalHoliday?: boolean;
 }
 
 export interface QuotationDocketProps {
@@ -59,7 +66,12 @@ export interface QuotationDocketProps {
   wageBasisNote?: string;
 }
 
-const TOTAL_PAGES = 5;
+/** Optional components, as a percentage of Basic minimum wages (same figures as the approved PDF). */
+export const BONUS_PERCENT = 8.33;
+export const NATIONAL_HOLIDAY_PERCENT = 2.56;
+
+/** Max role columns on one Schedule-of-Rates page; more roles continue on the next page. */
+export const MAX_RATE_COLUMNS = 4;
 const HELPLINE = '+91 9826259020';
 
 /**
@@ -142,6 +154,46 @@ const joinList = (items: string[]): string => {
 const isArmedLabel = (label: string): boolean => /gun|armed|escort/i.test(label);
 const isHousekeepingLabel = (label: string): boolean => /house|keeping|sanit|janitor|clean|facility/i.test(label);
 
+const isHousekeepingService = (s: any): boolean =>
+  s?.role === 'HOUSEKEEPING' || isHousekeepingLabel(String(s?.label || ''));
+
+export interface RateGroup {
+  kind: 'SECURITY' | 'HOUSEKEEPING';
+  /** indices into activeChosenServices */
+  indices: number[];
+  part: number;
+  parts: number;
+}
+
+/**
+ * Splits the chosen services into Schedule-of-Rates pages:
+ * security roles first, housekeeping roles on their own page, and any group with more than
+ * MAX_RATE_COLUMNS roles continues on an extra page.
+ */
+export function splitRateGroups(services: any[]): RateGroup[] {
+  const security: number[] = [];
+  const housekeeping: number[] = [];
+  (services || []).forEach((s, i) => (isHousekeepingService(s) ? housekeeping : security).push(i));
+
+  const chunk = (kind: RateGroup['kind'], idx: number[]): RateGroup[] => {
+    if (idx.length === 0) return [];
+    const parts = Math.ceil(idx.length / MAX_RATE_COLUMNS);
+    return Array.from({ length: parts }, (_, p) => ({
+      kind,
+      indices: idx.slice(p * MAX_RATE_COLUMNS, (p + 1) * MAX_RATE_COLUMNS),
+      part: p + 1,
+      parts,
+    }));
+  };
+
+  const groups = [...chunk('SECURITY', security), ...chunk('HOUSEKEEPING', housekeeping)];
+  return groups.length ? groups : [{ kind: 'SECURITY', indices: [], part: 1, parts: 1 }];
+}
+
+export const getRatePageCount = (services: any[]): number => splitRateGroups(services).length;
+/** cover + rate pages + terms + scope + acceptance */
+export const getDocketPageCount = (services: any[]): number => getRatePageCount(services) + 4;
+
 interface LineCalc {
   basic: number;
   overtime: number;
@@ -149,6 +201,8 @@ interface LineCalc {
   gross: number;
   epf: number;
   esic: number;
+  bonus: number;
+  nationalHoliday: number;
   uniform: number;
   subtotal: number;
   margin: number;
@@ -166,7 +220,7 @@ function calcLine(srv: any, marginPercent: number): LineCalc {
   // Old records without a wage structure: show the agreed per-head rate as a single line
   if (!st) {
     const t = num(srv?.perHeadRate);
-    return { basic: t, overtime: 0, reliever: 0, gross: t, epf: 0, esic: 0, uniform: 0, subtotal: t, margin: 0, total: t };
+    return { basic: t, overtime: 0, reliever: 0, gross: t, epf: 0, esic: 0, bonus: 0, nationalHoliday: 0, uniform: 0, subtotal: t, margin: 0, total: t };
   }
 
   const basic = num(st.basic ?? st.gross, DEFAULT_BASIC);
@@ -174,14 +228,16 @@ function calcLine(srv: any, marginPercent: number): LineCalc {
   const reliever = num(st.reliever);
   const epf = num(st.epf);
   const esic = num(st.esic);
+  const bonus = num(st.bonus);
+  const nationalHoliday = num(st.nationalHoliday);
   const uniform = num(st.uniform, DEFAULT_UNIFORM);
   const gross = round2(basic + overtime + reliever);
-  const subtotal = round2(gross + epf + esic + uniform);
+  const subtotal = round2(gross + epf + esic + bonus + nationalHoliday + uniform);
   const margin =
     st.serviceCharge !== undefined && st.serviceCharge !== null
       ? num(st.serviceCharge)
       : round2((subtotal * marginPercent) / 100);
-  return { basic, overtime, reliever, gross, epf, esic, uniform, subtotal, margin, total: round2(subtotal + margin) };
+  return { basic, overtime, reliever, gross, epf, esic, bonus, nationalHoliday, uniform, subtotal, margin, total: round2(subtotal + margin) };
 }
 
 /* ───────── small presentational pieces (module level, so they never remount) ───────── */
@@ -236,6 +292,17 @@ export default function QuotationDocket({
     activeChosenServices.reduce((sum: number, srv: any, i: number) => sum + lines[i].total * (num(srv.count, 1) || 1), 0)
   );
   const gstAmount = round2(grandTotal * 0.18);
+
+  /* ───────── page layout: rate pages are split by service type / number of roles ───────── */
+  const ratePageGroups = splitRateGroups(activeChosenServices);
+  const rateCount = ratePageGroups.length;
+  const totalPages = rateCount + 4;
+  const termsPage = rateCount + 2;
+  const scopePage = rateCount + 3;
+  const acceptPage = rateCount + 4;
+  const isRatePage = pageNo >= 2 && pageNo <= rateCount + 1;
+  const hasBonusAny = lines.some((l) => l.bonus > 0);
+  const hasHolidayAny = lines.some((l) => l.nationalHoliday > 0);
 
   /* ───────── what the proposal is for (drives titles, wording and scope blocks) ───────── */
   const serviceLabels = Array.from(
@@ -319,7 +386,7 @@ export default function QuotationDocket({
       </div>
       <div className="shrink-0 text-right leading-snug">
         <p className="text-[11.5px]">
-          Page {pNo} of {TOTAL_PAGES}
+          Page {pNo} of {totalPages}
         </p>
         <p className="text-[11.5px] text-[#f3d27a]">Quotation – {footerService}</p>
       </div>
@@ -348,93 +415,111 @@ export default function QuotationDocket({
     printColorAdjust: 'exact',
   } as React.CSSProperties;
 
-  /* ───────── page 2 breakdown: only the components included in the rate are shown ───────── */
-  const anyLine = (pick: (l: LineCalc) => number) => lines.some((l) => pick(l) > 0);
-  const hasOvertime = anyLine((l) => l.overtime);
-  const hasReliever = anyLine((l) => l.reliever);
-  const hasEpf = anyLine((l) => l.epf);
-  const hasEsic = anyLine((l) => l.esic);
-  const hasUniform = anyLine((l) => l.uniform);
-  const hasMargin = anyLine((l) => l.margin);
-  const hasAfterGross = hasEpf || hasEsic || hasUniform;
+  /* ───────── rate-page breakdown: only the components included in the rate are shown ───────── */
+  const makeBreakdown = (gl: LineCalc[]) => {
+    const any = (pick: (l: LineCalc) => number) => gl.some((l) => pick(l) > 0);
+    const hasOvertime = any((l) => l.overtime);
+    const hasReliever = any((l) => l.reliever);
+    const hasEpf = any((l) => l.epf);
+    const hasEsic = any((l) => l.esic);
+    const hasBonus = any((l) => l.bonus);
+    const hasHoliday = any((l) => l.nationalHoliday);
+    const hasUniform = any((l) => l.uniform);
+    const hasMargin = any((l) => l.margin);
+    const hasAfterGross = hasEpf || hasEsic || hasBonus || hasHoliday || hasUniform;
+    const wageBase = ['Basic', hasOvertime ? 'Overtime' : '', hasReliever ? 'Reliever' : ''].filter(Boolean).join(' + ');
 
-  const relieverLabel = (): string => {
-    const ref = lines.find((l) => l.reliever > 0);
-    if (!ref || ref.basic <= 0) return 'Reliever charges (weekly day-off allowance)';
-    if (Math.abs(ref.reliever - round2((ref.basic / 26) * 4)) < 0.011) {
-      return lines.length === 1
-        ? `Reliever charges (${formatINRShort(ref.basic)} ÷ 26 × 4)`
-        : 'Reliever charges (Basic ÷ 26 × 4)';
+    const relieverLabel = (): string => {
+      const ref = gl.find((l) => l.reliever > 0);
+      if (!ref || ref.basic <= 0) return 'Reliever charges (weekly day-off allowance)';
+      if (Math.abs(ref.reliever - round2((ref.basic / 26) * 4)) < 0.011) {
+        return gl.length === 1
+          ? `Reliever charges (${formatINRShort(ref.basic)} ÷ 26 × 4)`
+          : 'Reliever charges (Basic ÷ 26 × 4)';
+      }
+      return `Reliever charges @ ${formatPercent(Number(((ref.reliever / ref.basic) * 100).toFixed(2)))} of basic`;
+    };
+
+    const rows: BreakdownRow[] = [
+      {
+        label: billingModel === 'FLAT' ? 'Basic minimum wages' : 'Basic minimum wages (26-day basis)',
+        value: (l) => l.basic,
+      },
+    ];
+    if (hasOvertime) {
+      rows.push({
+        label: `Overtime allowance (additional 4 hours) @ ${formatPercent(statutoryRates.overtime)}`,
+        value: (l) => l.overtime,
+      });
     }
-    return `Reliever charges @ ${formatPercent(Number(((ref.reliever / ref.basic) * 100).toFixed(2)))} of basic`;
+    if (hasReliever) rows.push({ label: relieverLabel(), value: (l) => l.reliever });
+    if (hasOvertime || hasReliever) {
+      const parts = ['Basic', hasOvertime ? 'Overtime' : '', hasReliever ? 'Reliever' : ''].filter(Boolean);
+      rows.push({ label: `Sub-total (${parts.join(' + ')})`, value: (l) => l.gross, emphasis: true });
+    }
+    if (hasEpf) {
+      rows.push({
+        label: `Provident Fund (EPF employer contribution) @ ${formatPercent(statutoryRates.epf)} on ${wageBase}`,
+        value: (l) => l.epf,
+      });
+    }
+    if (hasEsic) {
+      rows.push({
+        label: `ESIC medical & accidental insurance @ ${formatPercent(statutoryRates.esic)} on ${wageBase}`,
+        value: (l) => l.esic,
+      });
+    }
+    if (hasBonus) {
+      rows.push({
+        label: `Bonus on minimum wages @ ${formatPercent(BONUS_PERCENT)}`,
+        value: (l) => l.bonus,
+      });
+    }
+    if (hasHoliday) {
+      rows.push({
+        label: `National / paid holiday @ ${formatPercent(NATIONAL_HOLIDAY_PERCENT)} of Basic`,
+        value: (l) => l.nationalHoliday,
+      });
+    }
+    if (hasUniform) rows.push({ label: 'Uniform kit, LWF & festival leaves', value: (l) => l.uniform });
+    if (hasAfterGross && hasMargin) {
+      rows.push({ label: 'Sub-total (before service charges)', value: (l) => l.subtotal, emphasis: true });
+    }
+    if (hasMargin) {
+      rows.push({
+        label: `Service charges @ ${formatPercent(marginPercent)} on ${
+          hasOvertime || hasReliever || hasAfterGross ? 'sub-total' : 'Basic Minimum Wages'
+        }`,
+        value: (l) => l.margin,
+      });
+    }
+
+    let n = 0;
+    const numbers = rows.map((r) => (r.emphasis ? '' : String(++n)));
+
+    const basisParts = [
+      'Basic minimum wages',
+      hasOvertime ? 'Overtime' : '',
+      hasReliever ? 'Reliever charges' : '',
+      hasEpf ? 'EPF' : '',
+      hasEsic ? 'ESIC' : '',
+      hasBonus ? 'Bonus' : '',
+      hasHoliday ? 'National / paid holiday' : '',
+      hasUniform ? 'Uniform / kit allowance' : '',
+      hasMargin ? 'Service charges' : '',
+    ].filter(Boolean);
+
+    return { rows, numbers, basisParts };
   };
 
-  const breakdownRows: BreakdownRow[] = [
-    {
-      label: billingModel === 'FLAT' ? 'Basic minimum wages' : 'Basic minimum wages (26-day basis)',
-      value: (l) => l.basic,
-    },
-  ];
-  if (hasOvertime) {
-    breakdownRows.push({
-      label: `Overtime allowance (additional 4 hours) @ ${formatPercent(statutoryRates.overtime)}`,
-      value: (l) => l.overtime,
-    });
-  }
-  if (hasReliever) {
-    breakdownRows.push({ label: relieverLabel(), value: (l) => l.reliever });
-  }
-  if (hasOvertime || hasReliever) {
-    const parts = ['Basic', hasOvertime ? 'Overtime' : '', hasReliever ? 'Reliever' : ''].filter(Boolean);
-    breakdownRows.push({ label: `Sub-total (${parts.join(' + ')})`, value: (l) => l.gross, emphasis: true });
-  }
-  if (hasEpf) {
-    breakdownRows.push({
-      label: `Provident Fund (EPF employer contribution) @ ${formatPercent(statutoryRates.epf)}`,
-      value: (l) => l.epf,
-    });
-  }
-  if (hasEsic) {
-    breakdownRows.push({
-      label: `ESIC medical & accidental insurance @ ${formatPercent(statutoryRates.esic)}`,
-      value: (l) => l.esic,
-    });
-  }
-  if (hasUniform) {
-    breakdownRows.push({ label: 'Uniform kit, LWF & festival leaves', value: (l) => l.uniform });
-  }
-  if (hasAfterGross && hasMargin) {
-    breakdownRows.push({ label: 'Sub-total (before service charges)', value: (l) => l.subtotal, emphasis: true });
-  }
-  if (hasMargin) {
-    breakdownRows.push({
-      label: `Service charges @ ${formatPercent(marginPercent)} on ${
-        hasOvertime || hasReliever || hasAfterGross ? 'sub-total' : 'Basic Minimum Wages'
-      }`,
-      value: (l) => l.margin,
-    });
-  }
-
-  const rowNumbers = (() => {
-    let n = 0;
-    return breakdownRows.map((r) => (r.emphasis ? '' : String(++n)));
-  })();
-
-  const rateBasisParts = [
-    'Basic minimum wages',
-    hasOvertime ? 'Overtime' : '',
-    hasReliever ? 'Reliever charges' : '',
-    hasEpf ? 'EPF' : '',
-    hasEsic ? 'ESIC' : '',
-    hasUniform ? 'Uniform / kit allowance' : '',
-    hasMargin ? 'Service charges' : '',
-  ].filter(Boolean);
+  const breakdowns = ratePageGroups.map((g) => makeBreakdown(g.indices.map((i) => lines[i])));
+  const maxBreakdownRows = breakdowns.reduce((m, b) => Math.max(m, b.rows.length), 0);
 
   const showRoleSummary =
     activeChosenServices.length > 1 || activeChosenServices.some((s: any) => (num(s.count, 1) || 1) !== 1);
 
   // Tighter rows only when the sheet carries a lot (long wage structure or several roles) so it still fits one A4 page
-  const dense = breakdownRows.length > 6 || showRoleSummary || lines.length > 1;
+  const dense = maxBreakdownRows > 6 || showRoleSummary || lines.length > 1;
   const tText = dense ? 'text-[12px]' : 'text-[13.5px]';
   const cellPad = dense ? 'px-3.5 py-1.5' : 'px-4 py-2.5';
   const termsText = showRoleSummary ? 'text-[11.5px]' : dense ? 'text-[12.5px]' : 'text-[13.5px]';
@@ -445,8 +530,27 @@ export default function QuotationDocket({
       } on ${hoursOf(single)}-hour duty, on a continuous 30/31 days monthly cycle.`
     : 'Rates are quoted per head, per post deployed, on a continuous 30/31 days monthly cycle.';
 
+  const optionalIncluded = [
+    hasBonusAny ? `Bonus (${BONUS_PERCENT}%)` : '',
+    hasHolidayAny ? `National / paid holiday (${NATIONAL_HOLIDAY_PERCENT}%)` : '',
+  ].filter(Boolean);
+  const optionalMissing = [
+    !hasBonusAny ? `Bonus (${BONUS_PERCENT}%)` : '',
+    !hasHolidayAny ? `National / paid holiday (${NATIONAL_HOLIDAY_PERCENT}%)` : '',
+  ].filter(Boolean);
+  const optionalTerm = `${
+    optionalIncluded.length ? `${joinList(optionalIncluded)} ${optionalIncluded.length > 1 ? 'are' : 'is'} included in the above rates. ` : ''
+  }${
+    optionalMissing.length
+      ? `${joinList(optionalMissing)} ${optionalMissing.length > 1 ? 'are' : 'is'} not included; any statutory liability on ${
+          optionalMissing.length > 1 ? 'these heads' : 'this head'
+        } under applicable labour laws shall rest with the Principal Employer (Client).`
+      : ''
+  }`.trim();
+
   const engagementTerms: React.ReactNode[] = [
     postsPhrase,
+    optionalTerm,
     <>
       Offer valid for <strong>{validityDays} calendar days</strong> from the date of issue.
     </>,
@@ -665,6 +769,221 @@ export default function QuotationDocket({
     );
   };
 
+  /* ───────── one Schedule-of-Rates page (security / housekeeping / continuation) ───────── */
+  const renderRatePage = (g: RateGroup, gi: number) => {
+    const isLast = gi === rateCount - 1;
+    const bd = breakdowns[gi];
+    const gServices = g.indices.map((i) => activeChosenServices[i]);
+    const gLines = g.indices.map((i) => lines[i]);
+    const gPosts = gServices.reduce((n: number, s: any) => n + (num(s.count, 1) || 1), 0);
+    const gSubtotal = round2(
+      gServices.reduce((sum: number, s: any, k: number) => sum + gLines[k].total * (num(s.count, 1) || 1), 0)
+    );
+    const gLabels = Array.from(new Set(gServices.map((s: any) => String(s?.label || '').trim()).filter(Boolean)));
+    const gSingle = gServices.length === 1 ? gServices[0] : null;
+    const gServiceLine =
+      rateCount === 1
+        ? serviceLine
+        : gSingle
+          ? `${gSingle.label} – ${hoursOf(gSingle)} hours (continuous) duty`
+          : gLabels.join(' + ') || 'Manpower services';
+    const sectionName = g.kind === 'HOUSEKEEPING' ? 'Housekeeping' : 'Security';
+    const pageTitle =
+      rateCount === 1
+        ? 'Schedule of Rates'
+        : `Schedule of Rates – ${sectionName}${g.parts > 1 ? ` (${g.part}/${g.parts})` : ''}`;
+
+    return (
+      <>
+        {renderHeader()}
+        <div className={`${pageBody} space-y-4`}>
+          <PageTitle title={pageTitle} subtitle={wageBasisNote} />
+
+          <p className="text-[13px] text-[#2b2b2b]">
+            Service: <strong>{gServiceLine}</strong> &nbsp;|&nbsp; Posts: <strong>{gPosts}</strong> &nbsp;|&nbsp;
+            Premises: {docClientAddress || 'Indore, Madhya Pradesh'}
+          </p>
+
+          <div className="overflow-hidden border border-[#ecdcae]">
+            <table className={`w-full border-collapse text-left ${tText}`}>
+              <thead className="bg-[#7b1017] text-white">
+                <tr>
+                  <th className={`${cellPad} w-12 text-center font-bold`}>#</th>
+                  <th className={`${cellPad} font-bold`}>Particulars</th>
+                  {gLines.length === 1 ? (
+                    <th className={`${cellPad} text-right font-bold`}>Monthly amount (per post)</th>
+                  ) : (
+                    gServices.map((s: any, idx: number) => (
+                      <th key={idx} className={`${cellPad} text-right font-bold`}>
+                        {s.label}
+                        <span className="block text-[10.5px] font-normal text-white/80">{shiftLabel(s.shift)}</span>
+                      </th>
+                    ))
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {bd.rows.map((r, i) => (
+                  <tr key={r.label} className={r.emphasis ? 'bg-[#fdf6e4] font-bold' : 'bg-white'}>
+                    <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>{bd.numbers[i]}</td>
+                    <td className={`${cellPad} border-b border-[#f1e6c4]`}>{r.label}</td>
+                    {gLines.map((l, idx) => (
+                      <td key={idx} className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
+                        {formatINR(r.value(l))}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+
+                <tr className="bg-[#7b1017] text-white">
+                  <td
+                    colSpan={2}
+                    className={`${cellPad} border-t-[3px] border-[#c9921b] text-[12.5px] font-bold uppercase tracking-wide text-[#f3d27a]`}
+                  >
+                    Total monthly billing (excl. GST){showRoleSummary ? ' – per head' : ''}
+                  </td>
+                  {gLines.map((l, idx) => (
+                    <td
+                      key={idx}
+                      className={`${cellPad} border-t-[3px] border-[#c9921b] text-right font-bold tabular-nums ${
+                        dense ? 'text-[19px]' : 'text-[25px]'
+                      }`}
+                    >
+                      {formatINR(l.total)}
+                    </td>
+                  ))}
+                </tr>
+
+                {!showRoleSummary && (
+                  <>
+                    <tr className="bg-white">
+                      <td colSpan={2} className={`${cellPad} border-b border-[#f1e6c4]`}>
+                        GST @ 18% (charged extra as per statutory laws)
+                      </td>
+                      {gLines.map((l, idx) => (
+                        <td key={idx} className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
+                          {formatINR(round2(l.total * 0.18))}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr className="bg-[#fbeceb] font-bold">
+                      <td colSpan={2} className={cellPad}>
+                        Indicative monthly total including GST
+                      </td>
+                      {gLines.map((l, idx) => (
+                        <td key={idx} className={`${cellPad} text-right tabular-nums`}>
+                          {formatINR(round2(l.total + round2(l.total * 0.18)))}
+                        </td>
+                      ))}
+                    </tr>
+                  </>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <p className="px-0.5 text-[11.5px] text-[#6d625a]">
+            <span className="font-bold text-[#7b1017]">Rate includes:</span> {bd.basisParts.join(' + ')}.
+          </p>
+
+          {showRoleSummary && (
+            <>
+              <div className="overflow-hidden border border-[#ecdcae]">
+                <table className={`w-full border-collapse text-left ${tText}`}>
+                  <thead className="bg-[#7b1017] text-white">
+                    <tr>
+                      <th className={`${cellPad} font-bold`}>Service role</th>
+                      <th className={`${cellPad} text-center font-bold`}>Shift</th>
+                      <th className={`${cellPad} text-center font-bold`}>Posts</th>
+                      <th className={`${cellPad} text-right font-bold`}>Rate per head</th>
+                      <th className={`${cellPad} text-right font-bold`}>Monthly amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {gServices.map((service: any, idx: number) => {
+                      const posts = num(service.count, 1) || 1;
+                      return (
+                        <tr key={idx} className={idx % 2 === 1 ? 'bg-[#fdf6e4]' : 'bg-white'}>
+                          <td className={`${cellPad} border-b border-[#f1e6c4] font-bold`}>{service.label}</td>
+                          <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>
+                            {service.shift === '12_HOURS' ? '12 hours (continuous)' : '8 hours (continuous)'}
+                          </td>
+                          <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>
+                            {posts} {posts === 1 ? 'post' : 'posts'}
+                          </td>
+                          <td className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
+                            {formatINR(gLines[idx].total)}
+                          </td>
+                          <td className={`${cellPad} border-b border-[#f1e6c4] text-right font-bold tabular-nums`}>
+                            {formatINR(round2(gLines[idx].total * posts))}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {isLast ? (
+                <div className="flex items-center justify-between gap-4 border border-[#ecdcae] border-l-[5px] border-l-[#c9921b] bg-[#fdf6e4] px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-bold text-[#7b1017]">
+                      Total deployment: {activeChosenServices.map((s: any) => `${num(s.count, 1) || 1} ${s.label}`).join(', ')}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#6d625a]">
+                      GST @ 18%: {formatINR(gstAmount)} (charged extra as per statutory laws) &nbsp;|&nbsp; Indicative
+                      total incl. GST: {formatINR(round2(grandTotal + gstAmount))}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#6d625a]">
+                      Total monthly billing (excl. GST)
+                    </p>
+                    <p className="whitespace-nowrap text-[22px] font-bold tabular-nums text-[#7b1017]">
+                      {formatINR(grandTotal)}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-4 border border-[#ecdcae] border-l-[5px] border-l-[#c9921b] bg-[#fdf6e4] px-4 py-3">
+                  <p className="text-[12px] font-bold text-[#7b1017]">
+                    {sectionName} sub-total – {gPosts} {gPosts === 1 ? 'post' : 'posts'}
+                    <span className="block text-[11px] font-normal text-[#6d625a]">
+                      Remaining rates and the overall total continue on the next page.
+                    </span>
+                  </p>
+                  <div className="shrink-0 text-right">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#6d625a]">
+                      Sub-total (excl. GST)
+                    </p>
+                    <p className="whitespace-nowrap text-[20px] font-bold tabular-nums text-[#7b1017]">
+                      {formatINR(gSubtotal)}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {isLast && (
+            <div className="space-y-2 pt-1">
+              <SectionTitle>Primary terms of engagement</SectionTitle>
+              <ol className={`space-y-1.5 pl-1 leading-[1.5] ${termsText}`}>
+                {engagementTerms.map((t, i) => (
+                  <li key={i} className="flex gap-3">
+                    <span className="w-3 shrink-0 text-right font-bold text-[#c8161d]">{i + 1}</span>
+                    <span className="min-w-0 flex-1 text-justify">{t}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+        {renderFooter(gi + 2)}
+      </>
+    );
+  };
+
   const stats: [string, string][] = [
     ['PSARA', 'Licensed in Madhya Pradesh'],
     ['24–48 hrs', 'Deployment after acceptance'],
@@ -786,178 +1105,11 @@ export default function QuotationDocket({
         </>
       )}
 
-      {/* PAGE 2: RATE SHEET */}
-      {pageNo === 2 && (
-        <>
-          {renderHeader()}
-          <div className={`${pageBody} space-y-4`}>
-            <PageTitle title="Schedule of Rates" subtitle={wageBasisNote} />
+      {/* PAGES 2..N: SCHEDULE OF RATES (security, housekeeping, continuation pages) */}
+      {isRatePage && renderRatePage(ratePageGroups[pageNo - 2], pageNo - 2)}
 
-            <p className="text-[13px] text-[#2b2b2b]">
-              Service: <strong>{serviceLine}</strong> &nbsp;|&nbsp; Posts: <strong>{totalPosts}</strong> &nbsp;|&nbsp;
-              Premises: {docClientAddress || 'Indore, Madhya Pradesh'}
-            </p>
-
-            <div className="overflow-hidden border border-[#ecdcae]">
-              <table className={`w-full border-collapse text-left ${tText}`}>
-                <thead className="bg-[#7b1017] text-white">
-                  <tr>
-                    <th className={`${cellPad} w-12 text-center font-bold`}>#</th>
-                    <th className={`${cellPad} font-bold`}>Particulars</th>
-                    {lines.length === 1 ? (
-                      <th className={`${cellPad} text-right font-bold`}>Monthly amount (per post)</th>
-                    ) : (
-                      activeChosenServices.map((s: any, idx: number) => (
-                        <th key={idx} className={`${cellPad} text-right font-bold`}>
-                          {s.label}
-                          <span className="block text-[10.5px] font-normal text-white/80">{shiftLabel(s.shift)}</span>
-                        </th>
-                      ))
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {breakdownRows.map((r, i) => (
-                    <tr key={r.label} className={r.emphasis ? 'bg-[#fdf6e4] font-bold' : 'bg-white'}>
-                      <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>{rowNumbers[i]}</td>
-                      <td className={`${cellPad} border-b border-[#f1e6c4]`}>{r.label}</td>
-                      {lines.map((l, idx) => (
-                        <td key={idx} className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
-                          {formatINR(r.value(l))}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-
-                  <tr className="bg-[#7b1017] text-white">
-                    <td
-                      colSpan={2}
-                      className={`${cellPad} border-t-[3px] border-[#c9921b] text-[12.5px] font-bold uppercase tracking-wide text-[#f3d27a]`}
-                    >
-                      Total monthly billing (excl. GST){showRoleSummary ? ' – per head' : ''}
-                    </td>
-                    {lines.map((l, idx) => (
-                      <td
-                        key={idx}
-                        className={`${cellPad} border-t-[3px] border-[#c9921b] text-right font-bold tabular-nums ${
-                          dense ? 'text-[19px]' : 'text-[25px]'
-                        }`}
-                      >
-                        {formatINR(l.total)}
-                      </td>
-                    ))}
-                  </tr>
-
-                  {!showRoleSummary && (
-                    <>
-                      <tr className="bg-white">
-                        <td colSpan={2} className={`${cellPad} border-b border-[#f1e6c4]`}>
-                          GST @ 18% (charged extra as per statutory laws)
-                        </td>
-                        {lines.map((l, idx) => (
-                          <td key={idx} className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
-                            {formatINR(round2(l.total * 0.18))}
-                          </td>
-                        ))}
-                      </tr>
-                      <tr className="bg-[#fbeceb] font-bold">
-                        <td colSpan={2} className={cellPad}>
-                          Indicative monthly total including GST
-                        </td>
-                        {lines.map((l, idx) => (
-                          <td key={idx} className={`${cellPad} text-right tabular-nums`}>
-                            {formatINR(round2(l.total + round2(l.total * 0.18)))}
-                          </td>
-                        ))}
-                      </tr>
-                    </>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <p className="px-0.5 text-[11.5px] text-[#6d625a]">
-              <span className="font-bold text-[#7b1017]">Rate includes:</span> {rateBasisParts.join(' + ')}.
-            </p>
-
-            {showRoleSummary && (
-              <>
-                <div className="overflow-hidden border border-[#ecdcae]">
-                  <table className={`w-full border-collapse text-left ${tText}`}>
-                    <thead className="bg-[#7b1017] text-white">
-                      <tr>
-                        <th className={`${cellPad} font-bold`}>Service role</th>
-                        <th className={`${cellPad} text-center font-bold`}>Shift</th>
-                        <th className={`${cellPad} text-center font-bold`}>Posts</th>
-                        <th className={`${cellPad} text-right font-bold`}>Rate per head</th>
-                        <th className={`${cellPad} text-right font-bold`}>Monthly amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeChosenServices.map((service: any, idx: number) => {
-                        const posts = num(service.count, 1) || 1;
-                        return (
-                          <tr key={idx} className={idx % 2 === 1 ? 'bg-[#fdf6e4]' : 'bg-white'}>
-                            <td className={`${cellPad} border-b border-[#f1e6c4] font-bold`}>{service.label}</td>
-                            <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>
-                              {service.shift === '12_HOURS' ? '12 hours (continuous)' : '8 hours (continuous)'}
-                            </td>
-                            <td className={`${cellPad} border-b border-[#f1e6c4] text-center`}>
-                              {posts} {posts === 1 ? 'post' : 'posts'}
-                            </td>
-                            <td className={`${cellPad} border-b border-[#f1e6c4] text-right tabular-nums`}>
-                              {formatINR(lines[idx].total)}
-                            </td>
-                            <td className={`${cellPad} border-b border-[#f1e6c4] text-right font-bold tabular-nums`}>
-                              {formatINR(round2(lines[idx].total * posts))}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex items-center justify-between gap-4 border border-[#ecdcae] border-l-[5px] border-l-[#c9921b] bg-[#fdf6e4] px-4 py-3">
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-bold text-[#7b1017]">
-                      Total deployment: {activeChosenServices.map((s: any) => `${num(s.count, 1) || 1} ${s.label}`).join(', ')}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[#6d625a]">
-                      GST @ 18%: {formatINR(gstAmount)} (charged extra as per statutory laws) &nbsp;|&nbsp; Indicative
-                      total incl. GST: {formatINR(round2(grandTotal + gstAmount))}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#6d625a]">
-                      Total monthly billing (excl. GST)
-                    </p>
-                    <p className="whitespace-nowrap text-[22px] font-bold tabular-nums text-[#7b1017]">
-                      {formatINR(grandTotal)}
-                    </p>
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div className="space-y-2 pt-1">
-              <SectionTitle>Primary terms of engagement</SectionTitle>
-              <ol className={`space-y-1.5 pl-1 leading-[1.5] ${termsText}`}>
-                {engagementTerms.map((t, i) => (
-                  <li key={i} className="flex gap-3">
-                    <span className="w-3 shrink-0 text-right font-bold text-[#c8161d]">{i + 1}</span>
-                    <span className="min-w-0 flex-1 text-justify">{t}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </div>
-          {renderFooter(2)}
-        </>
-      )}
-
-      {/* PAGE 3: TERMS */}
-      {pageNo === 3 && (
+      {/* TERMS */}
+      {pageNo === termsPage && (
         <>
           {renderHeader()}
           <div className={`${pageBody} space-y-4`}>
@@ -973,12 +1125,12 @@ export default function QuotationDocket({
               ))}
             </div>
           </div>
-          {renderFooter(3)}
+          {renderFooter(termsPage)}
         </>
       )}
 
-      {/* PAGE 4: SCOPE (+ credentials when there is room) */}
-      {pageNo === 4 && (
+      {/* SCOPE (+ credentials when there is room) */}
+      {pageNo === scopePage && (
         <>
           {renderHeader()}
           <div className={`${pageBody} space-y-5`}>
@@ -1014,19 +1166,19 @@ export default function QuotationDocket({
 
             {credentialsOnPage4 && renderCredentials(false)}
           </div>
-          {renderFooter(4)}
+          {renderFooter(scopePage)}
         </>
       )}
 
-      {/* PAGE 5: ACCEPTANCE (+ credentials when page 4 is full) */}
-      {pageNo === 5 && (
+      {/* ACCEPTANCE (+ credentials when the scope page is full) */}
+      {pageNo === acceptPage && (
         <>
           {renderHeader()}
           <div className={`${pageBody} space-y-7`}>
             {!credentialsOnPage4 && renderCredentials(true)}
             {renderAcceptance(credentialsOnPage4)}
           </div>
-          {renderFooter(5)}
+          {renderFooter(acceptPage)}
         </>
       )}
     </div>
