@@ -1,5 +1,6 @@
+// Put this at: app/api/documents/signed-url/route.ts  (replace your current file)
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
+import fs from 'fs/promises';
 import path from 'path';
 
 export const dynamic = 'force-dynamic';
@@ -21,41 +22,58 @@ const ALLOWED_DOCS = new Set([
   'gumasta-license-p1.webp',
 ]);
 
+// Only allow requests that come from our own website pages (<img> tags).
+// Blocks: opening the image URL directly in a new tab, and other websites using our images.
+function isFromOurSite(req: NextRequest): boolean {
+  const dest = req.headers.get('sec-fetch-dest');
+  const site = req.headers.get('sec-fetch-site');
+
+  if (dest === 'document' || dest === 'iframe' || dest === 'embed' || dest === 'object') return false;
+  if (site) return site === 'same-origin';
+
+  // Old browsers: fall back to Referer
+  const host = req.headers.get('host');
+  const referer = req.headers.get('referer');
+  if (!host || !referer) return false;
+  try {
+    return new URL(referer).host === host;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
-    const rawFile = searchParams.get('file');
-
-    if (!rawFile) {
-      return new NextResponse('Missing file parameter', { status: 400 });
+    if (!isFromOurSite(req)) {
+      return new NextResponse('Forbidden', { status: 403 });
     }
 
-    const fileName = path.basename(rawFile);
+    const rawFile = new URL(req.url).searchParams.get('file');
+    if (!rawFile) return new NextResponse('Missing file parameter', { status: 400 });
 
+    const fileName = path.basename(rawFile);
     if (!ALLOWED_DOCS.has(fileName)) {
       return new NextResponse('Unauthorized document request', { status: 403 });
     }
 
-    // Check private_assets first, then fallback to public folder
-    let filePath = path.join(process.cwd(), 'private_assets', 'certificates', fileName);
-    if (!fs.existsSync(filePath)) {
-      filePath = path.join(process.cwd(), 'public', 'assets', 'img', 'certificates', fileName);
+    // Original files must be kept ONLY here (not in /public)
+    const filePath = path.join(process.cwd(), 'private_assets', 'certificates', fileName);
+    let fileBuffer: Buffer;
+    try {
+      fileBuffer = await fs.readFile(filePath);
+    } catch {
+      return new NextResponse('Document not found', { status: 404 });
     }
-
-    if (!fs.existsSync(filePath)) {
-      return new NextResponse(`Document not found on server: ${fileName}`, { status: 404 });
-    }
-
-    // Native Node file buffer streaming (Fast, zero C++ binding dependency)
-    const fileBuffer = fs.readFileSync(filePath);
 
     return new NextResponse(new Uint8Array(fileBuffer), {
       status: 200,
       headers: {
         'Content-Type': 'image/webp',
         'Content-Length': fileBuffer.length.toString(),
-        'Cache-Control': 'public, max-age=86400, stale-while-revalidate=43200',
+        'Cache-Control': 'private, max-age=300',
         'Content-Disposition': 'inline',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Robots-Tag': 'noindex, noimageindex',
       },
     });
   } catch (error: any) {

@@ -271,6 +271,10 @@ export default function CertificationsPage() {
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (!selectedDoc) return;
+    const k = e.key.toLowerCase();
+    if (((e.ctrlKey || e.metaKey) && ['s', 'p', 'u'].includes(k)) || e.key === 'PrintScreen' || e.key === 'F12') {
+      e.preventDefault();
+    }
     if (e.key === 'Escape') closeViewer();
     if (e.key === 'ArrowRight' && currentPage < selectedDoc.pages.length - 1) {
       setCurrentPage((prev) => prev + 1);
@@ -280,6 +284,23 @@ export default function CertificationsPage() {
     }
   }, [selectedDoc, currentPage]);
 
+  const [screenHidden, setScreenHidden] = useState(false);
+
+  // Hide the document when the window/tab loses focus (screen-capture tools, switching apps)
+  useEffect(() => {
+    if (!selectedDoc) return;
+    const hide = () => setScreenHidden(true);
+    const show = () => setScreenHidden(document.hidden);
+    window.addEventListener('blur', hide);
+    window.addEventListener('focus', show);
+    document.addEventListener('visibilitychange', show);
+    return () => {
+      window.removeEventListener('blur', hide);
+      window.removeEventListener('focus', show);
+      document.removeEventListener('visibilitychange', show);
+    };
+  }, [selectedDoc]);
+
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -287,6 +308,7 @@ export default function CertificationsPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-[#0F172A] font-sans antialiased selection:bg-red-700 selection:text-white">
+      <style>{`@media print { body * { visibility: hidden !important; } }`}</style>
       <Navbar />
 
       <main className="flex-1">
@@ -635,29 +657,10 @@ export default function CertificationsPage() {
                   }}
                   className={`rounded-sm object-contain w-auto pointer-events-none select-none ${
                     modalLandscape ? 'max-h-[65vh]' : 'max-h-[72vh]'
-                  }`}
+                  } ${screenHidden ? 'blur-2xl' : ''}`}
                   priority
                   onDragStart={(e) => e.preventDefault()}
                 />
-
-                <div className="absolute inset-0 pointer-events-none select-none flex flex-col justify-around overflow-hidden opacity-30">
-                  {[...Array(6)].map((_, i) => (
-                    <div
-                      key={i}
-                      className="font-heading text-lg sm:text-2xl font-black uppercase tracking-widest text-white whitespace-nowrap text-center rotate-[-25deg] transform translate-y-4"
-                    >
-                      VIDHYA SECURITY FORCE &bull; VERIFICATION ONLY &bull; NOT FOR REPRODUCTION
-                    </div>
-                  ))}
-                </div>
-
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">
-                  <div className="h-48 w-48 rounded-full border-4 border-amber-400 flex items-center justify-center text-center p-4">
-                    <span className="font-heading text-xs font-black uppercase text-amber-300">
-                      OFFICIAL RECORD<br />GOVT OF MP AUDITED
-                    </span>
-                  </div>
-                </div>
               </div>
 
               {selectedDoc.pages.length > 1 && (

@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
 
+  // Vercel: include the private certificate images in the deployed API function
+  outputFileTracingIncludes: {
+    "/api/documents/signed-url": ["./private_assets/certificates/**/*"],
+  },
+
   // Near-duplicate service pages -> point to the main page so they don't compete in Google.
   async redirects() {
     return [
