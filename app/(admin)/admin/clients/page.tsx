@@ -39,6 +39,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabaseBrowser';
+import { uploadPrivateFile, resolveFileUrl, deletePrivateFile, parsePrivateRef, privateRef } from '@/lib/privateFiles';
 import {
   ESIC_PERCENT,
   PF_PERCENT,
@@ -637,19 +638,9 @@ export default function ClientsPage() {
 
     try {
       const fileExt = uploadFile.name.split('.').pop() || 'bin';
-      const safeClientName = selectedClient.company_name.replace(/[^A-Za-z0-9]/g, '_');
-      const uniqueFileName = `${safeClientName}_${Date.now()}.${fileExt}`;
-      const filePath = `documents/${uniqueFileName}`;
 
-      const { error: storageError } = await supabase.storage
-        .from('client-vault')
-        .upload(filePath, uploadFile, { cacheControl: '3600', upsert: false });
-
-      if (storageError) throw storageError;
-
-      const { data: urlData } = supabase.storage
-        .from('client-vault')
-        .getPublicUrl(filePath);
+      // Private storage: the file is not reachable by a public link.
+      const stored = await uploadPrivateFile('client-docs', selectedClient.id, uploadFile);
 
       const docPayload = {
         id: `DOC-${Date.now()}`,
@@ -657,7 +648,7 @@ export default function ClientsPage() {
         client_name: selectedClient.company_name,
         doc_title: uploadTitle.trim() || uploadFile.name,
         doc_category: uploadCategory,
-        file_url: urlData.publicUrl,
+        file_url: privateRef(stored.bucket, stored.path),
         file_name: uploadFile.name,
         file_size: `${(uploadFile.size / (1024 * 1024)).toFixed(2)} MB`,
         file_type: uploadFile.type || fileExt,
@@ -683,15 +674,29 @@ export default function ClientsPage() {
   const handleDeleteDocument = async (docId: string) => {
     if (!confirm('Are you sure you want to permanently delete this document?')) return;
     try {
-      await supabase.from('client_documents').delete().eq('id', docId);
+      const doc = clientFiles.find((d) => d.id === docId);
+      const { error: delError } = await supabase.from('client_documents').delete().eq('id', docId);
+      if (delError) throw delError;
       setClientFiles((prev) => prev.filter((d) => d.id !== docId));
+
+      // Private files are also removed from storage (old public files are left untouched).
+      const ref = parsePrivateRef(doc?.file_url);
+      if (ref) {
+        try {
+          await deletePrivateFile(ref.bucket, ref.path);
+        } catch (fileErr) {
+          console.warn('Document record removed, but the stored file could not be deleted:', fileErr);
+        }
+      }
     } catch (err) {
       console.error('Could not delete document:', err);
+      alert('Could not delete this document. Please try again.');
     }
   };
 
   const handleDownloadVaultFile = async (doc: ClientVaultFile) => {
     setDownloadingDocId(doc.id);
+    let fileUrl = doc.file_url;
     try {
       if (doc.doc_category === 'ATTENDANCE_MUSTER' || doc.file_name?.endsWith('.json')) {
         const matchingAtt = clientAttendances.find((a) => doc.doc_title.includes(a.month));
@@ -701,7 +706,8 @@ export default function ClientsPage() {
         }
       }
 
-      const res = await fetch(doc.file_url);
+      fileUrl = await resolveFileUrl(doc.file_url);
+      const res = await fetch(fileUrl);
       if (!res.ok) throw new Error('Could not download file from storage.');
       const blob = await res.blob();
       const blobUrl = window.URL.createObjectURL(blob);
@@ -714,7 +720,8 @@ export default function ClientsPage() {
       window.URL.revokeObjectURL(blobUrl);
     } catch (err: any) {
       console.error('Download error:', err);
-      window.open(doc.file_url, '_blank');
+      if (/^https?:/i.test(fileUrl)) window.open(fileUrl, '_blank');
+      else alert('Could not open this document. Please sign in again and retry.');
     } finally {
       setDownloadingDocId(null);
     }
