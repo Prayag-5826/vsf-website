@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { createBrowserClient } from '@supabase/ssr';
+import { getSupabase } from '@/lib/supabaseBrowser';
 import {
   PhoneCall,
   MessageCircle,
@@ -58,10 +58,8 @@ export default function TelecallerPage() {
   const [savingNotes, setSavingNotes] = useState(false);
   const [activeTab, setActiveTab] = useState<'details' | 'script'>('details');
 
-  const supabase = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
+  // Shared client: sends the x-session-token header so the database knows who is logged in.
+  const supabase = getSupabase();
 
   const fetchInquiries = async () => {
     setLoading(true);
