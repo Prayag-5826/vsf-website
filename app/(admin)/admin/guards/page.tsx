@@ -30,6 +30,45 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { getSupabase } from '@/lib/supabaseBrowser';
+import PrivateImage from '@/lib/PrivateImage';
+import GuardDocumentsPanel from '@/lib/GuardDocumentsPanel';
+import { uploadPrivateFile, deletePrivateFile, parsePrivateRef, privateRef } from '@/lib/privateFiles';
+
+type GuardRole =
+  | 'SECURITY_GUARD'
+  | 'GUNMAN'
+  | 'BOUNCER'
+  | 'PSO'
+  | 'SUPERVISOR'
+  | 'HOUSEKEEPING'
+  | 'HOUSEKEEPING_SUPERVISOR'
+  | 'OTHER';
+
+const ROLE_OPTIONS: { key: GuardRole; tab: string; short: string; long: string }[] = [
+  { key: 'SECURITY_GUARD', tab: 'Guards', short: 'Security Guard', long: 'Security Guard (Standard 12h Shift)' },
+  { key: 'GUNMAN', tab: 'Gunmen', short: 'Gunman', long: 'Armed Gunman (12 Bore / Arms License)' },
+  { key: 'BOUNCER', tab: 'Bouncers', short: 'Bouncer', long: 'Bouncer' },
+  { key: 'PSO', tab: 'PSOs', short: 'PSO', long: 'Personal Security Officer (PSO)' },
+  { key: 'SUPERVISOR', tab: 'Supervisors', short: 'Supervisor', long: 'Security Supervisor / Field Officer' },
+  { key: 'HOUSEKEEPING', tab: 'Housekeeping', short: 'Housekeeping', long: 'Housekeeping Staff' },
+  { key: 'HOUSEKEEPING_SUPERVISOR', tab: 'HK Supervisors', short: 'HK Supervisor', long: 'Housekeeping Supervisor' },
+  { key: 'OTHER', tab: 'Others', short: 'Other', long: 'Other (type the designation)' }
+];
+
+const ROLE_BADGE: Record<string, string> = {
+  GUNMAN: 'bg-red-50 text-red-700 border-red-200',
+  BOUNCER: 'bg-orange-50 text-orange-700 border-orange-200',
+  PSO: 'bg-purple-50 text-purple-700 border-purple-200',
+  SUPERVISOR: 'bg-blue-50 text-blue-700 border-blue-200',
+  HOUSEKEEPING: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  HOUSEKEEPING_SUPERVISOR: 'bg-teal-50 text-teal-700 border-teal-200',
+  OTHER: 'bg-amber-50 text-amber-800 border-amber-200'
+};
+
+const roleText = (g: { role: string; role_label?: string | null }): string => {
+  if (g.role === 'OTHER' && g.role_label?.trim()) return g.role_label.trim();
+  return ROLE_OPTIONS.find((r) => r.key === g.role)?.short ?? g.role.replace(/_/g, ' ');
+};
 
 interface GuardProfile {
   id: string;
@@ -39,7 +78,8 @@ interface GuardProfile {
   alternate_phone: string | null;
   address: string | null;
   photo_url: string | null;
-  role: 'SECURITY_GUARD' | 'GUNMAN' | 'PSO' | 'SUPERVISOR';
+  role: GuardRole;
+  role_label?: string | null;
   monthly_salary: number;
   daily_rate?: number;
   bank_name: string | null;
@@ -68,6 +108,7 @@ const initialFormState: GuardProfile = {
   address: '',
   photo_url: '',
   role: 'SECURITY_GUARD',
+  role_label: '',
   monthly_salary: 15000,
   bank_name: '',
   account_no: '',
@@ -96,6 +137,7 @@ export default function GuardsMasterPage() {
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [justEnrolled, setJustEnrolled] = useState(false);
   const [formData, setFormData] = useState<GuardProfile>(initialFormState);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -114,6 +156,10 @@ export default function GuardsMasterPage() {
       // Ignore parse errors
     }
   }, []);
+
+  useEffect(() => {
+    if (!isDrawerOpen) setJustEnrolled(false);
+  }, [isDrawerOpen]);
 
   const handleFieldChange = (field: keyof GuardProfile, value: any) => {
     setFormData((prev) => {
@@ -196,21 +242,9 @@ export default function GuardsMasterPage() {
     setUploadingPhoto(true);
 
     try {
-      const fileExt = file.name.split('.').pop() || 'jpg';
-      const fileName = `guard_${formData.id || Date.now()}_${Date.now()}.${fileExt}`;
-      const filePath = `profiles/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('guard-proofs')
-        .upload(filePath, file, { cacheControl: '3600', upsert: true });
-
-      if (uploadError) throw uploadError;
-
-      const { data: urlData } = supabase.storage
-        .from('guard-proofs')
-        .getPublicUrl(filePath);
-
-      handleFieldChange('photo_url', urlData.publicUrl);
+      // Private storage: the photo is not reachable by a public link.
+      const stored = await uploadPrivateFile('guard-docs', `photos-${formData.id || 'new'}`, file);
+      handleFieldChange('photo_url', privateRef(stored.bucket, stored.path));
     } catch (err: any) {
       alert(`Could not upload photo: ${err.message}`);
     } finally {
@@ -237,6 +271,7 @@ export default function GuardsMasterPage() {
       address: formData.address?.trim() || null,
       photo_url: formData.photo_url || null,
       role: formData.role,
+      role_label: formData.role === 'OTHER' ? formData.role_label?.trim() || null : null,
       monthly_salary: Number(formData.monthly_salary) || 0,
       bank_name: formData.bank_name?.trim() || null,
       account_no: formData.account_no?.trim() || null,
@@ -254,7 +289,13 @@ export default function GuardsMasterPage() {
       if (error) throw error;
 
       sessionStorage.removeItem(DRAFT_STORAGE_KEY);
-      setIsDrawerOpen(false);
+      if (!isEditingExisting) {
+        // stay open in edit mode so documents can be added straight away
+        setIsEditingExisting(true);
+        setJustEnrolled(true);
+      } else {
+        setIsDrawerOpen(false);
+      }
       loadData();
     } catch (err: any) {
       setFormError(err.message || 'Error saving employee profile');
@@ -267,9 +308,26 @@ export default function GuardsMasterPage() {
     const ok = window.confirm(`Permanently delete employee "${g.full_name}" (${g.id})? This cannot be undone.`);
     if (!ok) return;
 
+    // remember the private files (documents + photo) so they can be removed with the guard
+    const { data: docRows } = await supabase.from('guard_documents').select('file_url').eq('guard_id', g.id);
+
     const { error } = await supabase.from('guards').delete().eq('id', g.id);
-    if (!error) {
-      setGuards((prev) => prev.filter((item) => item.id !== g.id));
+    if (error) {
+      alert('Could not delete this employee. Please try again.');
+      return;
+    }
+    setGuards((prev) => prev.filter((item) => item.id !== g.id));
+
+    await supabase.from('guard_documents').delete().eq('guard_id', g.id);
+    const refs = [...((docRows as { file_url: string }[] | null) || []).map((d) => d.file_url), g.photo_url]
+      .map((u) => parsePrivateRef(u))
+      .filter((r): r is { bucket: string; path: string } => !!r);
+    for (const r of refs) {
+      try {
+        await deletePrivateFile(r.bucket, r.path);
+      } catch {
+        /* the record is gone; a leftover file can be removed later */
+      }
     }
   };
 
@@ -419,13 +477,7 @@ export default function GuardsMasterPage() {
           {/* Role and Status Filters */}
           <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
             <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-              {[
-                { key: 'ALL', label: 'All Ranks' },
-                { key: 'SECURITY_GUARD', label: 'Guards' },
-                { key: 'GUNMAN', label: 'Gunmen' },
-                { key: 'PSO', label: 'PSOs' },
-                { key: 'SUPERVISOR', label: 'Supervisors' }
-              ].map((r) => (
+              {[{ key: 'ALL', label: 'All Ranks' }, ...ROLE_OPTIONS.map((o) => ({ key: o.key as string, label: o.tab }))].map((r) => (
                 <button
                   key={r.key}
                   onClick={() => setRoleFilter(r.key)}
@@ -526,11 +578,12 @@ export default function GuardsMasterPage() {
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center font-bold text-slate-700 uppercase shrink-0 relative">
-                          {g.photo_url ? (
-                            <img src={g.photo_url} alt={g.full_name} className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="text-sm">{g.full_name.charAt(0)}</span>
-                          )}
+                          <PrivateImage
+                            src={g.photo_url}
+                            alt={g.full_name}
+                            className="w-full h-full object-cover"
+                            fallback={<span className="text-sm">{g.full_name.charAt(0)}</span>}
+                          />
                         </div>
                         <div>
                           <span className="font-bold text-slate-900 block text-sm">{g.full_name}</span>
@@ -544,16 +597,10 @@ export default function GuardsMasterPage() {
                     <td className="py-3.5 px-4">
                       <span
                         className={`text-[9.5px] font-mono font-bold uppercase px-2 py-0.5 rounded-md border ${
-                          g.role === 'GUNMAN'
-                            ? 'bg-red-50 text-red-700 border-red-200'
-                            : g.role === 'PSO'
-                            ? 'bg-purple-50 text-purple-700 border-purple-200'
-                            : g.role === 'SUPERVISOR'
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
-                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                          ROLE_BADGE[g.role] || 'bg-slate-100 text-slate-700 border-slate-200'
                         }`}
                       >
-                        {g.role.replace('_', ' ')}
+                        {roleText(g)}
                       </span>
                     </td>
 
@@ -669,15 +716,25 @@ export default function GuardsMasterPage() {
                 </div>
               )}
 
+              {justEnrolled && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2">
+                  <CheckCircle2 size={15} className="shrink-0" />
+                  <span>Profile saved. You can now add documents in section 4 below.</span>
+                </div>
+              )}
+
               {/* Guard Photo Box */}
               <div className="flex items-center gap-4 p-4 bg-slate-50 border border-slate-200 rounded-2xl">
                 <div className="w-16 h-16 rounded-2xl bg-white border-2 border-dashed border-slate-300 overflow-hidden flex items-center justify-center shrink-0 relative">
                   {uploadingPhoto ? (
                     <Loader2 size={20} className="animate-spin text-red-700" />
-                  ) : formData.photo_url ? (
-                    <img src={formData.photo_url} alt="Avatar" className="w-full h-full object-cover" />
                   ) : (
-                    <User size={24} className="text-slate-300" />
+                    <PrivateImage
+                      src={formData.photo_url}
+                      alt="Avatar"
+                      className="w-full h-full object-cover"
+                      fallback={<User size={24} className="text-slate-300" />}
+                    />
                   )}
                 </div>
 
@@ -724,11 +781,21 @@ export default function GuardsMasterPage() {
                       onChange={(e) => handleFieldChange('role', e.target.value)}
                       className="w-full h-10 px-3 bg-white border border-slate-300 rounded-xl text-slate-900 focus:border-red-700 font-bold"
                     >
-                      <option value="SECURITY_GUARD">Security Guard (Standard 12h Shift)</option>
-                      <option value="GUNMAN">Armed Gunman (12 Bore / Arms License)</option>
-                      <option value="PSO">Personal Security Officer (PSO)</option>
-                      <option value="SUPERVISOR">Security Supervisor / Field Officer</option>
+                      {ROLE_OPTIONS.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.long}
+                        </option>
+                      ))}
                     </select>
+                    {formData.role === 'OTHER' && (
+                      <input
+                        type="text"
+                        placeholder="Type the designation, e.g. Driver"
+                        value={formData.role_label || ''}
+                        onChange={(e) => handleFieldChange('role_label', e.target.value)}
+                        className="mt-2 w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700"
+                      />
+                    )}
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
@@ -906,6 +973,20 @@ export default function GuardsMasterPage() {
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Documents */}
+              <div className="space-y-3">
+                <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block border-b pb-1">
+                  4. Documents &amp; Verification
+                </span>
+                {isEditingExisting ? (
+                  <GuardDocumentsPanel guardId={formData.id} role={formData.role} hasPhoto={!!formData.photo_url} />
+                ) : (
+                  <p className="text-[11px] font-normal text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                    Save the guard profile first. The document section opens right after saving.
+                  </p>
+                )}
               </div>
 
               {/* Submit Buttons */}
