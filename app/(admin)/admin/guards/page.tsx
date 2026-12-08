@@ -32,6 +32,7 @@ import {
 import { getSupabase } from '@/lib/supabaseBrowser';
 import PrivateImage from '@/lib/PrivateImage';
 import GuardDocumentsPanel from '@/lib/GuardDocumentsPanel';
+import GuardAccessPanel from '@/lib/GuardAccessPanel';
 import { uploadPrivateFile, deletePrivateFile, parsePrivateRef, privateRef } from '@/lib/privateFiles';
 
 type GuardRole =
@@ -76,6 +77,8 @@ interface GuardProfile {
   father_name: string | null;
   mobile: string;
   alternate_phone: string | null;
+  date_of_birth?: string | null;
+  user_id?: string | null;
   address: string | null;
   photo_url: string | null;
   role: GuardRole;
@@ -105,6 +108,7 @@ const initialFormState: GuardProfile = {
   father_name: '',
   mobile: '',
   alternate_phone: '',
+  date_of_birth: '',
   address: '',
   photo_url: '',
   role: 'SECURITY_GUARD',
@@ -268,6 +272,7 @@ export default function GuardsMasterPage() {
       father_name: formData.father_name?.trim() || null,
       mobile: formData.mobile.trim(),
       alternate_phone: formData.alternate_phone?.trim() || null,
+      date_of_birth: formData.date_of_birth || null,
       address: formData.address?.trim() || null,
       photo_url: formData.photo_url || null,
       role: formData.role,
@@ -719,7 +724,7 @@ export default function GuardsMasterPage() {
               {justEnrolled && (
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2">
                   <CheckCircle2 size={15} className="shrink-0" />
-                  <span>Profile saved. You can now add documents in section 4 below.</span>
+                  <span>Profile saved. You can now add documents (section 4) and create a login (section 5) below.</span>
                 </div>
               )}
 
@@ -840,6 +845,16 @@ export default function GuardsMasterPage() {
                       placeholder="Family or Next of Kin Phone"
                       value={formData.alternate_phone || ''}
                       onChange={(e) => handleFieldChange('alternate_phone', e.target.value)}
+                      className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 focus:border-red-700"
+                    />
+                  </div>
+
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="block text-[10px] uppercase text-slate-500 mb-1">Date of Birth</label>
+                    <input
+                      type="date"
+                      value={formData.date_of_birth || ''}
+                      onChange={(e) => handleFieldChange('date_of_birth', e.target.value)}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 focus:border-red-700"
                     />
                   </div>
@@ -985,6 +1000,25 @@ export default function GuardsMasterPage() {
                 ) : (
                   <p className="text-[11px] font-normal text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
                     Save the guard profile first. The document section opens right after saving.
+                  </p>
+                )}
+              </div>
+
+              {/* Login & Access */}
+              <div className="space-y-3">
+                <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block border-b pb-1">
+                  5. Login &amp; Access
+                </span>
+                {isEditingExisting ? (
+                  <GuardAccessPanel
+                    guardId={formData.id}
+                    mobile={formData.mobile}
+                    dateOfBirth={formData.date_of_birth}
+                    guardStatus={formData.status}
+                  />
+                ) : (
+                  <p className="text-[11px] font-normal text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                    Save the guard profile first. The login section opens right after saving.
                   </p>
                 )}
               </div>
