@@ -33,6 +33,18 @@ import { getSupabase } from '@/lib/supabaseBrowser';
 import PrivateImage from '@/lib/PrivateImage';
 import GuardDocumentsPanel from '@/lib/GuardDocumentsPanel';
 import GuardAccessPanel from '@/lib/GuardAccessPanel';
+import {
+  IFSC_RE,
+  LIMITS,
+  PIN_RE,
+  nextGuardUid,
+  normalizeMobile,
+  validateGuard,
+  validatePhotoFile,
+  type IfscStatus
+} from '@/lib/guardValidation';
+import { lookupPincode } from '@/lib/pincode';
+import { cleanIfsc, lookupIfsc } from '@/lib/ifsc';
 import { uploadPrivateFile, deletePrivateFile, parsePrivateRef, privateRef } from '@/lib/privateFiles';
 
 type GuardRole =
@@ -71,6 +83,44 @@ const roleText = (g: { role: string; role_label?: string | null }): string => {
   return ROLE_OPTIONS.find((r) => r.key === g.role)?.short ?? g.role.replace(/_/g, ' ');
 };
 
+const UID_HWM_KEY = 'VSF_GUARD_UID_HWM';
+
+/** Highest Employee UID number ever issued on this device, so a deleted guard's number is not reused. */
+const readUidFloor = (): number => {
+  try {
+    return Number(localStorage.getItem(UID_HWM_KEY)) || 1000;
+  } catch {
+    return 1000;
+  }
+};
+
+const rememberUid = (id: string) => {
+  try {
+    const n = Number(/(\d+)$/.exec(id)?.[1]);
+    if (n > readUidFloor()) localStorage.setItem(UID_HWM_KEY, String(n));
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+/** Local date n years ago as yyyy-mm-dd (for the date picker limits). */
+const isoYearsAgo = (years: number): string => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - years);
+  const pad = (x: number) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+const bankFilled = (g: { bank_name?: string | null; bank_branch?: string | null; account_no?: string | null; ifsc_code?: string | null }) =>
+  !!(g.bank_name || g.bank_branch || g.account_no || g.ifsc_code);
+
+const FieldError = ({ msg }: { msg?: string }) =>
+  msg ? (
+    <span data-field-error className="block mt-1 text-[10px] font-semibold text-red-600">
+      {msg}
+    </span>
+  ) : null;
+
 interface GuardProfile {
   id: string;
   full_name: string;
@@ -79,6 +129,11 @@ interface GuardProfile {
   alternate_phone: string | null;
   date_of_birth?: string | null;
   user_id?: string | null;
+  pin_code?: string | null;
+  district?: string | null;
+  state?: string | null;
+  bank_branch?: string | null;
+  bank_city?: string | null;
   address: string | null;
   photo_url: string | null;
   role: GuardRole;
@@ -109,6 +164,11 @@ const initialFormState: GuardProfile = {
   mobile: '',
   alternate_phone: '',
   date_of_birth: '',
+  pin_code: '',
+  district: '',
+  state: '',
+  bank_branch: '',
+  bank_city: '',
   address: '',
   photo_url: '',
   role: 'SECURITY_GUARD',
@@ -142,6 +202,15 @@ export default function GuardsMasterPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [justEnrolled, setJustEnrolled] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [pinStatus, setPinStatus] = useState<'idle' | 'checking' | 'ok' | 'notfound' | 'error'>('idle');
+  const [hasBank, setHasBank] = useState(false);
+  const [ifscStatus, setIfscStatus] = useState<IfscStatus>('idle');
+  const [ifscRetry, setIfscRetry] = useState(0);
+  const ifscBaseline = useRef<string>(''); // the IFSC already saved on this profile (not re-filled over)
+  const ifscDataFor = useRef<string>(''); // the IFSC that the bank / branch / city on screen belong to
+  const errStyle = (field: string): React.CSSProperties | undefined =>
+    fieldErrors[field] ? { borderColor: '#ef4444', backgroundColor: '#fef2f2' } : undefined;
   const [formData, setFormData] = useState<GuardProfile>(initialFormState);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -163,9 +232,148 @@ export default function GuardsMasterPage() {
 
   useEffect(() => {
     if (!isDrawerOpen) setJustEnrolled(false);
+    setFieldErrors({});
+    setPinStatus('idle');
   }, [isDrawerOpen]);
 
+  // India Post lookup: a valid 6-digit PIN fills district and state (both stay editable)
+  useEffect(() => {
+    const pin = (formData.pin_code || '').trim();
+    if (!PIN_RE.test(pin)) {
+      setPinStatus('idle');
+      return;
+    }
+    const ctrl = new AbortController();
+    setPinStatus('checking');
+    const timer = setTimeout(async () => {
+      try {
+        const info = await lookupPincode(pin, ctrl.signal);
+        if (!info) {
+          setPinStatus('notfound');
+          return;
+        }
+        setPinStatus('ok');
+        setFormData((prev) =>
+          (prev.pin_code || '').trim() === pin ? { ...prev, district: info.district, state: info.state } : prev
+        );
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') setPinStatus('error');
+      }
+    }, 450);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [formData.pin_code]);
+
+  const patchForm = (patch: Partial<GuardProfile>) => {
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      Object.keys(patch).forEach((k) => delete next[k]);
+      return next;
+    });
+    setFormData((prev) => {
+      const updated = { ...prev, ...patch };
+      if (!isEditingExisting) {
+        try {
+          sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(updated));
+        } catch {}
+      }
+      return updated;
+    });
+  };
+
+  // Razorpay IFSC lookup: a valid IFSC fills bank, branch and city
+  useEffect(() => {
+    if (!hasBank) {
+      setIfscStatus('idle');
+      return;
+    }
+    const code = cleanIfsc(formData.ifsc_code);
+
+    // bank / branch / city that belong to a different IFSC would be wrong, so clear them as soon as the code changes
+    if (ifscDataFor.current && ifscDataFor.current !== code) {
+      ifscDataFor.current = '';
+      setFormData((prev) => ({ ...prev, bank_name: '', bank_branch: '', bank_city: '' }));
+    }
+
+    if (!IFSC_RE.test(code)) {
+      setIfscStatus('idle');
+      return;
+    }
+
+    const isSaved = code === ifscBaseline.current;
+    const ctrl = new AbortController();
+    setIfscStatus('checking');
+    const timer = setTimeout(async () => {
+      try {
+        const r = await lookupIfsc(code, ctrl.signal);
+        if (r.ok) {
+          setIfscStatus('ok');
+          ifscDataFor.current = code;
+          setFormData((prev) => {
+            if (cleanIfsc(prev.ifsc_code) !== code) return prev;
+            return isSaved
+              ? // saved profile: only fill what is empty, never overwrite
+                {
+                  ...prev,
+                  bank_name: prev.bank_name || r.info.bank,
+                  bank_branch: prev.bank_branch || r.info.branch,
+                  bank_city: prev.bank_city || r.info.city
+                }
+              : { ...prev, bank_name: r.info.bank, bank_branch: r.info.branch, bank_city: r.info.city };
+          });
+        } else if (r.reason === 'not_found') {
+          setIfscStatus('notfound');
+          if (!isSaved) {
+            setFormData((prev) =>
+              cleanIfsc(prev.ifsc_code) !== code ? prev : { ...prev, bank_name: '', bank_branch: '', bank_city: '' }
+            );
+          }
+        } else {
+          setIfscStatus('error');
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') setIfscStatus('error');
+      }
+    }, 450);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [formData.ifsc_code, hasBank, ifscRetry]);
+
+  const handleBankToggle = (yes: boolean) => {
+    if (yes === hasBank) return;
+    if (!yes) {
+      if (
+        isEditingExisting &&
+        bankFilled(formData) &&
+        !window.confirm('Remove the bank details? They are deleted from this profile when you save.')
+      ) {
+        return;
+      }
+      ifscDataFor.current = '';
+      patchForm({ bank_name: '', bank_branch: '', bank_city: '', account_no: '', ifsc_code: '' });
+      setIfscStatus('idle');
+    }
+    setHasBank(yes);
+  };
+
+  // Live warning when the typed mobile number already belongs to another guard
+  const duplicateMobileOwner = useMemo(() => {
+    const m = normalizeMobile(formData.mobile);
+    if (m.length !== 10) return null;
+    return guards.find((g) => g.id !== formData.id && normalizeMobile(g.mobile) === m) || null;
+  }, [formData.mobile, formData.id, guards]);
+
   const handleFieldChange = (field: keyof GuardProfile, value: any) => {
+    setFieldErrors((prev) => {
+      if (!prev[field as string]) return prev;
+      const next = { ...prev };
+      delete next[field as string];
+      return next;
+    });
     setFormData((prev) => {
       const updated = { ...prev, [field]: value };
       if (!isEditingExisting) {
@@ -200,24 +408,23 @@ export default function GuardsMasterPage() {
   const openNewRegistration = () => {
     setIsEditingExisting(false);
     setFormError(null);
+    setHasBank(false);
+    ifscBaseline.current = '';
+    ifscDataFor.current = '';
 
     try {
       const saved = sessionStorage.getItem(DRAFT_STORAGE_KEY);
       if (saved) {
-        setFormData(JSON.parse(saved));
+        const draft = JSON.parse(saved);
+        // a draft must never carry the UID of a guard that exists now
+        if (guards.some((g) => g.id === draft.id)) draft.id = nextGuardUid(guards, readUidFloor());
+        setFormData(draft);
+        setHasBank(bankFilled(draft));
       } else {
-        const nextNum = guards.length + 1001;
-        setFormData({
-          ...initialFormState,
-          id: `VSF-GD-${nextNum}`
-        });
+        setFormData({ ...initialFormState, id: nextGuardUid(guards, readUidFloor()) });
       }
     } catch {
-      const nextNum = guards.length + 1001;
-      setFormData({
-        ...initialFormState,
-        id: `VSF-GD-${nextNum}`
-      });
+      setFormData({ ...initialFormState, id: nextGuardUid(guards, readUidFloor()) });
     }
     setIsDrawerOpen(true);
   };
@@ -225,24 +432,34 @@ export default function GuardsMasterPage() {
   const openEdit = (g: GuardProfile) => {
     setIsEditingExisting(true);
     setFormError(null);
+    setHasBank(bankFilled(g));
+    ifscBaseline.current = cleanIfsc(g.ifsc_code);
+    ifscDataFor.current = bankFilled(g) ? cleanIfsc(g.ifsc_code) : '';
     setFormData(g);
     setIsDrawerOpen(true);
   };
 
   const handleClearDraft = () => {
     sessionStorage.removeItem(DRAFT_STORAGE_KEY);
-    const nextNum = guards.length + 1001;
-    setFormData({
-      ...initialFormState,
-      id: `VSF-GD-${nextNum}`
-    });
+    setFormData({ ...initialFormState, id: nextGuardUid(guards, readUidFloor()) });
     setFormError(null);
+    setFieldErrors({});
+    setHasBank(false);
+    ifscBaseline.current = '';
+    ifscDataFor.current = '';
   };
 
   // Direct Photo Upload to Supabase Storage
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || !e.target.files[0]) return;
     const file = e.target.files[0];
+    e.target.value = ''; // allows choosing the same file again after an error
+
+    const photoProblem = validatePhotoFile(file);
+    if (photoProblem) {
+      alert(photoProblem);
+      return;
+    }
     setUploadingPhoto(true);
 
     try {
@@ -258,30 +475,43 @@ export default function GuardsMasterPage() {
 
   const handleSaveGuard = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.full_name.trim() || !formData.mobile.trim()) {
-      setFormError('Guard Full Name and Mobile Number are required.');
+
+    const result = validateGuard(formData, { guards, isEditingExisting, hasBankAccount: hasBank, ifscStatus });
+    setFieldErrors(result.errors);
+    if (Object.keys(result.errors).length > 0) {
+      setFormError('Please correct the highlighted fields before saving.');
+      setTimeout(() => {
+        document.querySelector('[data-field-error]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
       return;
     }
+    if (result.warnings.length > 0 && !window.confirm(`${result.warnings.join('\n')}\n\nSave anyway?`)) return;
 
     setSaving(true);
     setFormError(null);
 
+    const c = result.clean;
     const payload = {
-      id: formData.id || `VSF-GD-${Date.now().toString().slice(-4)}`,
-      full_name: formData.full_name.trim(),
-      father_name: formData.father_name?.trim() || null,
-      mobile: formData.mobile.trim(),
-      alternate_phone: formData.alternate_phone?.trim() || null,
+      id: c.id,
+      full_name: c.full_name,
+      father_name: c.father_name,
+      mobile: c.mobile,
+      alternate_phone: c.alternate_phone,
       date_of_birth: formData.date_of_birth || null,
       address: formData.address?.trim() || null,
+      pin_code: c.pin_code,
+      district: c.district,
+      state: c.state,
       photo_url: formData.photo_url || null,
       role: formData.role,
       role_label: formData.role === 'OTHER' ? formData.role_label?.trim() || null : null,
       monthly_salary: Number(formData.monthly_salary) || 0,
-      bank_name: formData.bank_name?.trim() || null,
-      account_no: formData.account_no?.trim() || null,
-      ifsc_code: formData.ifsc_code?.trim().toUpperCase() || null,
-      pan_number: formData.pan_number?.trim().toUpperCase() || null,
+      bank_name: c.bank_name,
+      bank_branch: c.bank_branch,
+      bank_city: c.bank_city,
+      account_no: c.account_no,
+      ifsc_code: c.ifsc_code,
+      pan_number: c.pan_number,
       assigned_unit: formData.assigned_unit?.trim() || null,
       date_of_joining: formData.date_of_joining || null,
       status: formData.status,
@@ -290,10 +520,36 @@ export default function GuardsMasterPage() {
     };
 
     try {
-      const { error } = await supabase.from('guards').upsert(payload);
-      if (error) throw error;
+      if (isEditingExisting) {
+        // the UID never changes after enrolment; an update can never create a second copy
+        const { id: _keep, ...changes } = payload;
+        const { error } = await supabase.from('guards').update(changes).eq('id', formData.id);
+        if (error) throw error;
+      } else {
+        // insert (not upsert): saving can never overwrite an existing guard
+        const { error } = await supabase.from('guards').insert(payload);
+        if (error) throw error;
+        rememberUid(c.id);
+      }
 
       sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      ifscBaseline.current = c.ifsc_code || '';
+      ifscDataFor.current = c.ifsc_code || '';
+      // show the cleaned values (10-digit mobile, capital IFSC and so on) in the form
+      setFormData((prev) => ({
+        ...prev,
+        id: c.id,
+        full_name: c.full_name,
+        father_name: c.father_name || '',
+        mobile: c.mobile,
+        alternate_phone: c.alternate_phone || '',
+        bank_name: c.bank_name || '',
+        bank_branch: c.bank_branch || '',
+        bank_city: c.bank_city || '',
+        account_no: c.account_no || '',
+        ifsc_code: c.ifsc_code || '',
+        pan_number: c.pan_number || ''
+      }));
       if (!isEditingExisting) {
         // stay open in edit mode so documents can be added straight away
         setIsEditingExisting(true);
@@ -303,7 +559,14 @@ export default function GuardsMasterPage() {
       }
       loadData();
     } catch (err: any) {
-      setFormError(err.message || 'Error saving employee profile');
+      const msg: string = err?.message || 'Error saving employee profile';
+      if (err?.code === '23505') {
+        if (msg.includes('mobile')) setFieldErrors({ mobile: 'This mobile number already belongs to another guard.' });
+        else setFieldErrors({ id: 'This Employee UID already exists. Use a new UID.' });
+        setFormError('Please correct the highlighted fields before saving.');
+      } else {
+        setFormError(msg);
+      }
     } finally {
       setSaving(false);
     }
@@ -713,7 +976,7 @@ export default function GuardsMasterPage() {
             </div>
 
             {/* Drawer Body Form */}
-            <form onSubmit={handleSaveGuard} className="flex-1 p-6 overflow-y-auto space-y-6 text-xs font-semibold text-slate-700">
+            <form onSubmit={handleSaveGuard} noValidate className="flex-1 p-6 overflow-y-auto space-y-6 text-xs font-semibold text-slate-700">
               {formError && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2">
                   <AlertCircle size={15} className="shrink-0" />
@@ -774,9 +1037,17 @@ export default function GuardsMasterPage() {
                     <input
                       type="text"
                       value={formData.id}
-                      onChange={(e) => handleFieldChange('id', e.target.value)}
-                      className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900"
+                      readOnly={isEditingExisting}
+                      onChange={(e) => handleFieldChange('id', e.target.value.toUpperCase().replace(/\s/g, ''))}
+                      style={errStyle('id')}
+                      className={`w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 ${
+                        isEditingExisting ? 'cursor-not-allowed text-slate-500' : ''
+                      }`}
                     />
+                    <FieldError msg={fieldErrors.id} />
+                    {isEditingExisting && (
+                      <span className="block mt-1 text-[9.5px] font-normal text-slate-400">The UID is fixed after saving.</span>
+                    )}
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
@@ -798,9 +1069,11 @@ export default function GuardsMasterPage() {
                         placeholder="Type the designation, e.g. Driver"
                         value={formData.role_label || ''}
                         onChange={(e) => handleFieldChange('role_label', e.target.value)}
+                        style={errStyle('role_label')}
                         className="mt-2 w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700"
                       />
                     )}
+                    <FieldError msg={fieldErrors.role_label} />
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
@@ -811,8 +1084,10 @@ export default function GuardsMasterPage() {
                       placeholder="e.g. Ramesh Chandra Sharma"
                       value={formData.full_name}
                       onChange={(e) => handleFieldChange('full_name', e.target.value)}
+                      style={errStyle('full_name')}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700"
                     />
+                    <FieldError msg={fieldErrors.full_name} />
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
@@ -822,8 +1097,10 @@ export default function GuardsMasterPage() {
                       placeholder="e.g. Shri Kailash Sharma"
                       value={formData.father_name || ''}
                       onChange={(e) => handleFieldChange('father_name', e.target.value)}
+                      style={errStyle('father_name')}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700"
                     />
+                    <FieldError msg={fieldErrors.father_name} />
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
@@ -834,8 +1111,15 @@ export default function GuardsMasterPage() {
                       placeholder="e.g. 98260XXXXX"
                       value={formData.mobile}
                       onChange={(e) => handleFieldChange('mobile', e.target.value)}
+                      style={errStyle('mobile')}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 focus:border-red-700"
                     />
+                    <FieldError msg={fieldErrors.mobile} />
+                    {!fieldErrors.mobile && duplicateMobileOwner && (
+                      <span className="block mt-1 text-[10px] font-semibold text-amber-700">
+                        Already used by {duplicateMobileOwner.full_name} ({duplicateMobileOwner.id}).
+                      </span>
+                    )}
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
@@ -845,8 +1129,10 @@ export default function GuardsMasterPage() {
                       placeholder="Family or Next of Kin Phone"
                       value={formData.alternate_phone || ''}
                       onChange={(e) => handleFieldChange('alternate_phone', e.target.value)}
+                      style={errStyle('alternate_phone')}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 focus:border-red-700"
                     />
+                    <FieldError msg={fieldErrors.alternate_phone} />
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
@@ -854,20 +1140,76 @@ export default function GuardsMasterPage() {
                     <input
                       type="date"
                       value={formData.date_of_birth || ''}
+                      min={isoYearsAgo(LIMITS.MAX_AGE)}
+                      max={isoYearsAgo(LIMITS.MIN_AGE)}
                       onChange={(e) => handleFieldChange('date_of_birth', e.target.value)}
+                      style={errStyle('date_of_birth')}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 focus:border-red-700"
                     />
+                    <FieldError msg={fieldErrors.date_of_birth} />
                   </div>
 
                   <div className="col-span-2">
                     <label className="block text-[10px] uppercase text-slate-500 mb-1">Permanent Address</label>
                     <textarea
                       rows={2}
-                      placeholder="Native village, tehsil, street address, and PIN..."
+                      placeholder="Native village, tehsil, street address..."
                       value={formData.address || ''}
                       onChange={(e) => handleFieldChange('address', e.target.value)}
                       className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700"
                     />
+                  </div>
+
+                  <div className="col-span-2 grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[10px] uppercase text-slate-500 mb-1">PIN Code</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="452012"
+                        value={formData.pin_code || ''}
+                        onChange={(e) => handleFieldChange('pin_code', e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        style={errStyle('pin_code')}
+                        className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 focus:border-red-700"
+                      />
+                      <FieldError msg={fieldErrors.pin_code} />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase text-slate-500 mb-1">District</label>
+                      <input
+                        type="text"
+                        placeholder="Filled from PIN"
+                        value={formData.district || ''}
+                        onChange={(e) => handleFieldChange('district', e.target.value)}
+                        className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase text-slate-500 mb-1">State</label>
+                      <input
+                        type="text"
+                        placeholder="Filled from PIN"
+                        value={formData.state || ''}
+                        onChange={(e) => handleFieldChange('state', e.target.value)}
+                        className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700"
+                      />
+                    </div>
+                    {pinStatus !== 'idle' && (
+                      <span
+                        className={`col-span-3 text-[10px] font-normal ${
+                          pinStatus === 'ok' ? 'text-emerald-700' : pinStatus === 'checking' ? 'text-slate-400' : 'text-amber-700'
+                        }`}
+                      >
+                        {pinStatus === 'checking'
+                          ? 'Checking the PIN code...'
+                          : pinStatus === 'ok'
+                          ? 'District and state filled from India Post.'
+                          : pinStatus === 'notfound'
+                          ? 'India Post has no record of this PIN code. Check the number.'
+                          : 'PIN lookup is not available right now. Type the district and state by hand.'}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -885,9 +1227,17 @@ export default function GuardsMasterPage() {
                       type="number"
                       step="100"
                       value={formData.monthly_salary || ''}
+                      min={0}
                       onChange={(e) => handleFieldChange('monthly_salary', Number(e.target.value))}
+                      style={errStyle('monthly_salary')}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono font-bold text-slate-900 text-right focus:border-red-700"
                     />
+                    <FieldError msg={fieldErrors.monthly_salary} />
+                    {!fieldErrors.monthly_salary && formData.monthly_salary > 0 && formData.monthly_salary < LIMITS.WAGE_FLOOR && (
+                      <span className="block mt-0.5 text-[10px] font-semibold text-amber-700 text-right">
+                        Below Rs {LIMITS.WAGE_FLOOR.toLocaleString('en-IN')}. Check for a missing zero.
+                      </span>
+                    )}
                     <span className="text-[9.5px] font-mono text-slate-400 mt-0.5 block text-right">
                       Daily Base Rate: ≈ ₹{Math.round((formData.monthly_salary || 0) / 30)}/duty
                     </span>
@@ -918,8 +1268,10 @@ export default function GuardsMasterPage() {
                       type="date"
                       value={formData.date_of_joining || ''}
                       onChange={(e) => handleFieldChange('date_of_joining', e.target.value)}
+                      style={errStyle('date_of_joining')}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900"
                     />
+                    <FieldError msg={fieldErrors.date_of_joining} />
                   </div>
 
                   <div>
@@ -943,49 +1295,166 @@ export default function GuardsMasterPage() {
                   3. Bank &amp; Direct Salary Transfer Details
                 </span>
 
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="col-span-3 sm:col-span-1">
-                    <label className="block text-[10px] uppercase text-slate-500 mb-1">Bank Name</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. State Bank of India"
-                      value={formData.bank_name || ''}
-                      onChange={(e) => handleFieldChange('bank_name', e.target.value)}
-                      className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900"
-                    />
+                <div className="flex items-center justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] font-bold text-slate-800">Does the employee have a bank account?</span>
+                    <span className="block text-[10px] font-normal text-slate-500">
+                      {hasBank
+                        ? 'Yes: IFSC, account number, bank and branch are all required.'
+                        : 'No: salary is paid another way and the bank fields stay closed.'}
+                    </span>
                   </div>
-
-                  <div className="col-span-3 sm:col-span-1">
-                    <label className="block text-[10px] uppercase text-slate-500 mb-1">Account Number</label>
-                    <input
-                      type="text"
-                      placeholder="Account No."
-                      value={formData.account_no || ''}
-                      onChange={(e) => handleFieldChange('account_no', e.target.value)}
-                      className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900"
-                    />
+                  <div
+                    role="group"
+                    aria-label="Bank account available"
+                    className="inline-flex shrink-0 rounded-xl border border-slate-300 overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={hasBank}
+                      onClick={() => handleBankToggle(true)}
+                      className={`px-4 py-2 text-[11px] font-bold uppercase cursor-pointer ${
+                        hasBank ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!hasBank}
+                      onClick={() => handleBankToggle(false)}
+                      className={`px-4 py-2 text-[11px] font-bold uppercase cursor-pointer ${
+                        !hasBank ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      No
+                    </button>
                   </div>
+                </div>
 
-                  <div className="col-span-3 sm:col-span-1">
-                    <label className="block text-[10px] uppercase text-slate-500 mb-1">IFSC Code</label>
-                    <input
-                      type="text"
-                      placeholder="SBIN000XXXX"
-                      value={formData.ifsc_code || ''}
-                      onChange={(e) => handleFieldChange('ifsc_code', e.target.value)}
-                      className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 uppercase"
-                    />
+                {hasBank && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="block text-[10px] uppercase text-slate-500 mb-1">IFSC Code *</label>
+                      <input
+                        type="text"
+                        placeholder="SBIN0001234"
+                        maxLength={11}
+                        value={formData.ifsc_code || ''}
+                        onChange={(e) => handleFieldChange('ifsc_code', e.target.value.toUpperCase().replace(/\s/g, ''))}
+                        style={errStyle('ifsc_code')}
+                        className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 uppercase focus:border-red-700"
+                      />
+                      <FieldError msg={fieldErrors.ifsc_code} />
+                      {!fieldErrors.ifsc_code &&
+                        (() => {
+                          const code = formData.ifsc_code || '';
+                          if (code.length === 11 && !IFSC_RE.test(code)) {
+                            return <span className="block mt-1 text-[10px] font-semibold text-red-600">Invalid IFSC Code</span>;
+                          }
+                          if (code.length > 0 && code.length < 11) {
+                            return <span className="block mt-1 text-[10px] font-normal text-slate-400">{code.length} of 11 characters</span>;
+                          }
+                          if (ifscStatus === 'checking') {
+                            return <span className="block mt-1 text-[10px] font-normal text-slate-400">Checking the IFSC code...</span>;
+                          }
+                          if (ifscStatus === 'ok') {
+                            return <span className="block mt-1 text-[10px] font-semibold text-emerald-700">IFSC verified. Bank, branch and city are filled in.</span>;
+                          }
+                          if (ifscStatus === 'notfound') {
+                            return <span className="block mt-1 text-[10px] font-semibold text-red-600">Invalid IFSC Code</span>;
+                          }
+                          if (ifscStatus === 'error') {
+                            return (
+                              <span className="block mt-1 text-[10px] font-normal text-amber-700">
+                                Could not check the IFSC code (network problem). Type the bank and branch by hand, or{' '}
+                                <button type="button" onClick={() => setIfscRetry((n) => n + 1)} className="underline font-bold cursor-pointer">
+                                  try again
+                                </button>
+                                .
+                              </span>
+                            );
+                          }
+                          return null;
+                        })()}
+                    </div>
+
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="block text-[10px] uppercase text-slate-500 mb-1">Account Number *</label>
+                      <input
+                        type="text"
+                        placeholder="Account No."
+                        inputMode="numeric"
+                        maxLength={22}
+                        value={formData.account_no || ''}
+                        onChange={(e) => handleFieldChange('account_no', e.target.value)}
+                        style={errStyle('account_no')}
+                        className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 focus:border-red-700"
+                      />
+                      <FieldError msg={fieldErrors.account_no} />
+                    </div>
+
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="block text-[10px] uppercase text-slate-500 mb-1">Bank Name *</label>
+                      <input
+                        type="text"
+                        placeholder="Filled from the IFSC code"
+                        value={formData.bank_name || ''}
+                        readOnly={ifscStatus === 'ok' && !!formData.bank_name}
+                        onChange={(e) => handleFieldChange('bank_name', e.target.value)}
+                        style={errStyle('bank_name')}
+                        className={`w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700 ${
+                          ifscStatus === 'ok' && formData.bank_name ? 'bg-slate-50' : ''
+                        }`}
+                      />
+                      <FieldError msg={fieldErrors.bank_name} />
+                    </div>
+
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="block text-[10px] uppercase text-slate-500 mb-1">Branch *</label>
+                      <input
+                        type="text"
+                        placeholder="Filled from the IFSC code"
+                        value={formData.bank_branch || ''}
+                        readOnly={ifscStatus === 'ok' && !!formData.bank_branch}
+                        onChange={(e) => handleFieldChange('bank_branch', e.target.value)}
+                        style={errStyle('bank_branch')}
+                        className={`w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700 ${
+                          ifscStatus === 'ok' && formData.bank_branch ? 'bg-slate-50' : ''
+                        }`}
+                      />
+                      <FieldError msg={fieldErrors.bank_branch} />
+                    </div>
+
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="block text-[10px] uppercase text-slate-500 mb-1">City</label>
+                      <input
+                        type="text"
+                        placeholder="Filled from the IFSC code"
+                        value={formData.bank_city || ''}
+                        readOnly={ifscStatus === 'ok' && !!formData.bank_city}
+                        onChange={(e) => handleFieldChange('bank_city', e.target.value)}
+                        className={`w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 focus:border-red-700 ${
+                          ifscStatus === 'ok' && formData.bank_city ? 'bg-slate-50' : ''
+                        }`}
+                      />
+                    </div>
                   </div>
+                )}
 
-                  <div className="col-span-3 sm:col-span-1">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="col-span-2 sm:col-span-1">
                     <label className="block text-[10px] uppercase text-slate-500 mb-1">Permanent Account (PAN)</label>
                     <input
                       type="text"
                       placeholder="ABCDE1234F"
+                      maxLength={10}
                       value={formData.pan_number || ''}
-                      onChange={(e) => handleFieldChange('pan_number', e.target.value)}
+                      onChange={(e) => handleFieldChange('pan_number', e.target.value.toUpperCase())}
+                      style={errStyle('pan_number')}
                       className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono text-slate-900 uppercase"
                     />
+                    <FieldError msg={fieldErrors.pan_number} />
                   </div>
                 </div>
               </div>
