@@ -984,6 +984,7 @@ export default function QuotationsPage() {
       const client = docClientName || 'Valued Client';
       const subject = `Quotation for ${serviceName} - ${client} (Ref: ${docRef})`;
 
+      // No sign-off block: Titan already adds the signature ("Warm regards" + details).
       const lines: string[] = [
         `Dear Sir / Madam,`,
         ``,
@@ -995,18 +996,10 @@ export default function QuotationsPage() {
         `Date: ${new Date().toLocaleDateString('en-GB')}`,
         `Valid for: ${validityDays} days`,
         ``,
-        `We would be glad to arrange a site visit and answer any questions.`,
-        ``,
-        `Regards,`,
-        `${company.directorName}`,
-        `Managing Director`,
-        `${company.companyName}`,
-        `Phone: +91 ${company.contactNo}`,
-        `${company.email}`,
-        `vidhyasecurityforce.in`
+        `We would be glad to arrange a site visit and answer any questions.`
       ];
 
-      const href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\r\n'))}`;
+      const href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\n'))}`;
       setMailNotice('Mail window opened. Attach the quotation PDF and company profile, then press Send.');
       window.location.href = href;
     } finally {
