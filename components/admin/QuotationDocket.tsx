@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { ShiftType } from '@/lib/billingMath';
 
 /** Page numbers are dynamic: 1 = cover, then one or more rate-sheet pages, then terms, scope and acceptance. */
@@ -75,6 +75,57 @@ export const NATIONAL_HOLIDAY_PERCENT = 2.56;
 /** Max role columns on one Schedule-of-Rates page; more roles continue on the next page. */
 export const MAX_RATE_COLUMNS = 4;
 const DEFAULT_HELPLINE = '+91 9826259020';
+
+/**
+ * Page body that never pushes the footer off the sheet.
+ * The body takes the space left between header and footer (flex-1, min-h-0). If the
+ * content is taller than that space it is scaled down just enough to fit (min 60%),
+ * so the footer always stays inside the A4 page - on screen, in print and in PDF.
+ */
+function FitBody({ className = '', children }: { className?: string; children: React.ReactNode }) {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+
+    const fit = () => {
+      inner.style.transform = '';
+      inner.style.width = '';
+      const cs = window.getComputedStyle(outer);
+      const avail = outer.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const need = inner.offsetHeight;
+      if (avail > 0 && need > avail) {
+        const scale = Math.max(0.6, avail / need);
+        inner.style.transformOrigin = 'top left';
+        inner.style.width = `${100 / scale}%`;
+        inner.style.transform = `scale(${scale})`;
+      }
+    };
+
+    fit();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+    ro?.observe(outer);
+    window.addEventListener('beforeprint', fit);
+    window.addEventListener('load', fit);
+    (document as any).fonts?.ready?.then(fit);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('beforeprint', fit);
+      window.removeEventListener('load', fit);
+    };
+  });
+
+  return (
+    <div ref={outerRef} className="min-h-0 flex-1 overflow-hidden px-[56px] pb-5 pt-6">
+      <div ref={innerRef} className={className}>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Typeface of the whole docket. Change it here and every page follows.
@@ -383,7 +434,7 @@ export default function QuotationDocket({
   );
 
   const renderFooter = (pNo: PageNo) => (
-    <div className="flex items-end justify-between gap-4 border-t-2 border-[#a3161c] bg-[#7b1017] px-[56px] py-4 text-white">
+    <div className="flex shrink-0 items-end justify-between gap-4 border-t-2 border-[#a3161c] bg-[#7b1017] px-[56px] py-4 text-white">
       <div className="min-w-0 leading-snug">
         <p className="text-[12.5px] font-bold uppercase">{company.companyName}</p>
         <p className="mt-0.5 text-[11.5px] text-white/90">
@@ -803,7 +854,7 @@ export default function QuotationDocket({
     return (
       <>
         {renderHeader()}
-        <div className={`${pageBody} space-y-4`}>
+        <FitBody className="space-y-4">
           <PageTitle title={pageTitle} subtitle={wageBasisNote} />
 
           <p className="text-[13px] text-[#2b2b2b]">
@@ -985,7 +1036,7 @@ export default function QuotationDocket({
               </ol>
             </div>
           )}
-        </div>
+        </FitBody>
         {renderFooter(gi + 2)}
       </>
     );
@@ -998,15 +1049,13 @@ export default function QuotationDocket({
     ['24 × 7', 'Helpline & flying patrol'],
   ];
 
-  const pageBody = 'flex-1 px-[56px] pb-5 pt-6';
-
-  return (
+    return (
     <div className={containerClass} style={containerStyle}>
       {/* PAGE 1: TRANSMITTAL */}
       {pageNo === 1 && (
         <>
           {renderHeader()}
-          <div className={`${pageBody} space-y-4`}>
+          <FitBody className="space-y-4">
             {/* title banner */}
             <div className="flex items-center justify-between gap-4 bg-[#7b1017] px-6 py-4">
               <h2 className="text-[30px] font-bold leading-none tracking-wide text-white">QUOTATION</h2>
@@ -1107,7 +1156,7 @@ export default function QuotationDocket({
                 standards of vigilance, discipline and integrity at your esteemed premises.
               </p>
             </div>
-          </div>
+          </FitBody>
           {renderFooter(1)}
         </>
       )}
@@ -1119,7 +1168,7 @@ export default function QuotationDocket({
       {pageNo === termsPage && (
         <>
           {renderHeader()}
-          <div className={`${pageBody} space-y-4`}>
+          <FitBody className="space-y-4">
             <PageTitle title="Operational Terms & Commercial Covenants" />
             <div className="space-y-3">
               {covenants.map(([title, body], i) => (
@@ -1131,7 +1180,7 @@ export default function QuotationDocket({
                 </div>
               ))}
             </div>
-          </div>
+          </FitBody>
           {renderFooter(termsPage)}
         </>
       )}
@@ -1140,7 +1189,7 @@ export default function QuotationDocket({
       {pageNo === scopePage && (
         <>
           {renderHeader()}
-          <div className={`${pageBody} space-y-5`}>
+          <FitBody className="space-y-5">
             <PageTitle title="Scope of Services & Guarding Protocols" />
 
             <div className="grid grid-cols-2 border border-[#ecdcae] border-t-[3px] border-t-[#c8161d] bg-[#fdf6e4]">
@@ -1172,7 +1221,7 @@ export default function QuotationDocket({
             </div>
 
             {credentialsOnPage4 && renderCredentials(false)}
-          </div>
+          </FitBody>
           {renderFooter(scopePage)}
         </>
       )}
@@ -1181,10 +1230,10 @@ export default function QuotationDocket({
       {pageNo === acceptPage && (
         <>
           {renderHeader()}
-          <div className={`${pageBody} space-y-7`}>
+          <FitBody className="space-y-7">
             {!credentialsOnPage4 && renderCredentials(true)}
             {renderAcceptance(credentialsOnPage4)}
-          </div>
+          </FitBody>
           {renderFooter(acceptPage)}
         </>
       )}

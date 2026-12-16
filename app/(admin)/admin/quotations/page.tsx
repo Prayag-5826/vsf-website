@@ -15,6 +15,7 @@ import {
   PlusCircle,
   Loader2,
   MessageCircle,
+  Mail,
   FileText,
   Plus,
   Trash2,
@@ -63,12 +64,17 @@ const MAX_POSTS_PER_ROLE = 999;
 const PRINT_ROOT_ID = 'vsf-print-root';
 const PRINT_MODE_CLASS = 'vsf-print-mode';
 
+const isValidEmail = (v: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((v || '').trim());
+const isHousekeepingItem = (s: any): boolean =>
+  s?.role === 'HOUSEKEEPING' || /house|keeping|sanit|janitor|clean|facility/i.test(String(s?.label || ''));
+
 interface AccountOption {
   id: string;
   source: 'CLIENT' | 'VISIT' | 'LEAD';
   companyName: string;
   contactPerson: string;
   phone: string;
+  email?: string;
   address: string;
   manningSpecs?: any;
   category?: string;
@@ -303,6 +309,9 @@ export default function QuotationsPage() {
   const [clientName, setClientName] = useState('');
   const [clientAddress, setClientAddress] = useState('');
   const [clientPhone, setClientPhone] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
+  const [mailBusy, setMailBusy] = useState(false);
+  const [mailNotice, setMailNotice] = useState<string | null>(null);
   const [contactPerson, setContactPerson] = useState('');
   const [serviceChargePercent, setServiceChargePercent] = useState<number>(8);
   const [inspectedVisitDate, setInspectedVisitDate] = useState<string>('');
@@ -342,13 +351,27 @@ export default function QuotationsPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    const [settingsRes, clientsRes, visitsRes, leadsRes, proposalsRes] = await Promise.all([
+    const [settingsRes, clientsRes, visitsRes, leadsRes, proposalsRes, inquiriesRes] = await Promise.all([
       supabase.from('settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('clients').select('id,company_name,billing_address,phone,contact_person').order('company_name'),
+      supabase.from('clients').select('id,company_name,billing_address,phone,contact_person,email').order('company_name'),
       supabase.from('visits').select('*').order('timestamp', { ascending: false }).limit(100),
       supabase.from('leads').select('*').order('created_at', { ascending: false }).limit(50),
-      supabase.from('proposals').select('*').order('created_at', { ascending: false }).limit(100)
+      supabase.from('proposals').select('*').order('created_at', { ascending: false }).limit(100),
+      // Website enquiries keep the client's e-mail; leads/visits do not, so they are matched against these.
+      supabase.from('inquiries').select('id,email,company_name,full_name').not('email', 'is', null).limit(500)
     ]);
+
+    const inquiryEmailByLeadId = new Map<string, string>();
+    const inquiryEmailByName = new Map<string, string>();
+    (inquiriesRes.data || []).forEach((q: any) => {
+      const mail = String(q.email || '').trim();
+      if (!mail) return;
+      inquiryEmailByLeadId.set(`LEAD-${String(q.id).slice(0, 8)}`, mail);
+      [q.company_name, q.full_name].forEach((n: any) => {
+        const key = String(n || '').trim().toLowerCase();
+        if (key && !inquiryEmailByName.has(key)) inquiryEmailByName.set(key, mail);
+      });
+    });
 
     const s = settingsRes.data;
     if (s) {
@@ -416,6 +439,7 @@ export default function QuotationsPage() {
           companyName: name.toUpperCase(),
           contactPerson: c.contact_person || '',
           phone: c.phone || '',
+          email: String(c.email || '').trim() || inquiryEmailByName.get(name.toLowerCase()) || '',
           address: c.billing_address || ''
         });
       }
@@ -438,6 +462,7 @@ export default function QuotationsPage() {
             companyName: name.toUpperCase(),
             contactPerson: v.contact_person || '',
             phone: v.phone_number || '',
+            email: inquiryEmailByName.get(name.toLowerCase()) || '',
             address: cleanAddr,
             category: v.category,
             manningSpecs: v.manning_specs,
@@ -456,6 +481,7 @@ export default function QuotationsPage() {
           companyName: name.toUpperCase(),
           contactPerson: l.contact_person || '',
           phone: l.phone || '',
+          email: String(l.email || '').trim() || inquiryEmailByLeadId.get(String(l.id)) || inquiryEmailByName.get(name.toLowerCase()) || '',
           address: l.address || ''
         });
       }
@@ -480,6 +506,7 @@ export default function QuotationsPage() {
     setClientName(acc.companyName);
     setContactPerson(acc.contactPerson);
     setClientPhone(normaliseIndianMobile(acc.phone).slice(0, 10));
+    setClientEmail(acc.email || '');
     setClientAddress(acc.address || 'Indore, Madhya Pradesh');
     if (acc.visitDate) setInspectedVisitDate(acc.visitDate);
 
@@ -695,6 +722,7 @@ export default function QuotationsPage() {
     setClientName('');
     setContactPerson('');
     setClientPhone('');
+    setClientEmail('');
     setClientAddress('');
     setInspectedVisitDate('');
     setVisitTimeSlot('11:00 AM – 01:30 PM');
@@ -713,6 +741,11 @@ export default function QuotationsPage() {
     setClientName(prop.client_name || '');
     setClientAddress(prop.client_address || '');
     setClientPhone(prop.client_phone || '');
+    setClientEmail(
+      prop.client_email ||
+        accountList.find((a) => a.companyName.toLowerCase() === String(prop.client_name || '').trim().toLowerCase())?.email ||
+        ''
+    );
     setContactPerson(prop.contact_person || '');
     setProposalSubject(prop.proposal_subject || proposalSubject);
     setPaymentTermsDays(prop.payment_terms_days || 7);
@@ -922,6 +955,63 @@ export default function QuotationsPage() {
       `Regards,\nAnil Dhariwal\nManaging Director\nPhone: +91 9826259020`;
 
     window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`, '_blank');
+  };
+
+  /** E-mail to use for the open docket: typed/auto-filled value, else the matching client/lead/enquiry. */
+  const resolveClientEmail = (): string => {
+    const typed = clientEmail.trim();
+    if (typed) return typed;
+    const nameKey = docClientName.toLowerCase();
+    return accountList.find((a) => a.companyName.toLowerCase() === nameKey)?.email || '';
+  };
+
+  /** Opens the default mail app (Titan, once set as default) with To, Subject and Message filled in. */
+  const handleEmailClient = async () => {
+    if (!selectedProposal && !clientName) return;
+    const to = resolveClientEmail();
+    if (!isValidEmail(to)) {
+      alert('Client e-mail is missing or invalid. Enter it in the client details (Edit Scope) and try again.');
+      return;
+    }
+
+    setMailBusy(true);
+    try {
+      const hasHk = activeChosenServices.some(isHousekeepingItem);
+      const hasSec = activeChosenServices.some((s: any) => !isHousekeepingItem(s));
+      const serviceName =
+        hasHk && hasSec ? 'Security & Housekeeping Services' : hasHk ? 'Housekeeping Services' : 'Security Services';
+
+      const client = docClientName || 'Valued Client';
+      const subject = `Quotation for ${serviceName} - ${client} (Ref: ${docRef})`;
+
+      const lines: string[] = [
+        `Dear Sir / Madam,`,
+        ``,
+        `Greetings from ${company.companyName}.`,
+        ``,
+        `With reference to your inquiry, please find enclosed our quotation and company profile for ${serviceName} for ${client}.`,
+        ``,
+        `Quotation Ref: ${docRef}`,
+        `Date: ${new Date().toLocaleDateString('en-GB')}`,
+        `Valid for: ${validityDays} days`,
+        ``,
+        `We would be glad to arrange a site visit and answer any questions.`,
+        ``,
+        `Regards,`,
+        `${company.directorName}`,
+        `Managing Director`,
+        `${company.companyName}`,
+        `Phone: +91 ${company.contactNo}`,
+        `${company.email}`,
+        `vidhyasecurityforce.in`
+      ];
+
+      const href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\r\n'))}`;
+      setMailNotice('Mail window opened. Attach the quotation PDF and company profile, then press Send.');
+      window.location.href = href;
+    } finally {
+      setMailBusy(false);
+    }
   };
 
   const handlePrintCoverLetter = () => {
@@ -1223,6 +1313,19 @@ export default function QuotationsPage() {
                     value={clientPhone}
                     onChange={(e) => setClientPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                     placeholder="10-digit mobile"
+                    className="w-full px-3.5 py-2 bg-[#FBFBF9] border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:border-red-700"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    Client E-mail
+                  </label>
+                  <input
+                    type="email"
+                    value={clientEmail}
+                    onChange={(e) => setClientEmail(e.target.value.trim())}
+                    placeholder="client@company.com"
                     className="w-full px-3.5 py-2 bg-[#FBFBF9] border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:border-red-700"
                   />
                 </div>
@@ -2167,8 +2270,25 @@ export default function QuotationsPage() {
                   <MessageCircle size={13} />
                   <span>WhatsApp</span>
                 </button>
+
+                <button
+                  type="button"
+                  disabled={mailBusy}
+                  onClick={handleEmailClient}
+                  className="px-3 py-1.5 bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  title="Open Titan Mail with the client's e-mail, subject and message filled in (attach PDFs manually)"
+                >
+                  {mailBusy ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />}
+                  <span>Email Client</span>
+                </button>
               </div>
             </div>
+
+            {mailNotice && (
+              <p className="text-[11px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2">
+                {mailNotice}
+              </p>
+            )}
 
             {/* Navigation Strip */}
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
