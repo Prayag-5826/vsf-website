@@ -41,7 +41,32 @@ export interface OptionalWageOptions {
   addNationalHoliday?: boolean;
 }
 
+/** Per-quotation wording the admin can edit on screen (saved with the proposal). */
+export interface DocketOptions {
+  headerTitle: string;
+  skillCategory: string;
+  show26Days: boolean;
+  gstRateTerm: string;
+  gstSecurity: string;
+  gstOther: string;
+  extraTerms: string;
+}
+
+export const DEFAULT_DOCKET_OPTIONS: DocketOptions = {
+  headerTitle: '',
+  skillCategory: '',
+  show26Days: false,
+  gstRateTerm:
+    'Goods & Services Tax (GST): Security guarding and supervision services supplied to a registered corporate entity are governed by Reverse Charge Mechanism (RCM) under Notification No. 29/2018-CT(R), wherein 18% GST shall be deposited directly by the Client. Housekeeping services shall be billed separately with 18% GST charged on the Agency’s tax invoice.',
+  gstSecurity:
+    'Security Services: For corporate or registered entities, GST @ 18% on security guarding and supervision services shall be governed under Reverse Charge Mechanism (RCM) in accordance with Notification No. 29/2018-CT(R) read with Section 9(3) of the CGST Act, and deposited directly by the Client.',
+  gstOther:
+    'Housekeeping & Other Services / Unregistered Clients: GST @ 18% on housekeeping services (for all clients) and on security services supplied to unregistered entities, trusts, societies, or individuals shall be charged on the Agency’s tax invoice and discharged directly by the Agency.',
+  extraTerms: '',
+};
+
 export interface QuotationDocketProps {
+  options?: DocketOptions;
   pageNo: PageNo;
   mode?: 'screen' | 'print';
   company: DocketCompanyInfo;
@@ -144,7 +169,6 @@ const FILTER_SCOPE_BY_SERVICE = true;
 
 // Defaults live in ONE place so every table, total and note on the docket agrees
 const DEFAULT_BASIC = 15000;
-const DEFAULT_UNIFORM = 836;
 const DEFAULT_MARGIN_PERCENT = 8;
 const WAGE_BASIS_NOTE = 'As per Madhya Pradesh Government minimum wages, effective from 01/10/2026 – 31/03/2027';
 
@@ -283,7 +307,7 @@ function calcLine(srv: any, marginPercent: number): LineCalc {
   const esic = num(st.esic);
   const bonus = num(st.bonus);
   const nationalHoliday = num(st.nationalHoliday);
-  const uniform = num(st.uniform, DEFAULT_UNIFORM);
+  const uniform = num(st.uniform);
   const gross = round2(basic + overtime + reliever);
   const subtotal = round2(gross + epf + esic + bonus + nationalHoliday + uniform);
   const margin =
@@ -313,6 +337,7 @@ const PageTitle = ({ title, subtitle }: { title: React.ReactNode; subtitle?: Rea
 );
 
 export default function QuotationDocket({
+  options = DEFAULT_DOCKET_OPTIONS,
   pageNo,
   mode = 'screen',
   company,
@@ -370,11 +395,13 @@ export default function QuotationDocket({
   const hasGuard =
     serviceLabels.length === 0 || serviceLabels.some((l) => !isArmedLabel(l) && !isHousekeepingLabel(l));
 
-  const serviceBanner = single
+  const autoBanner = single
     ? `${single.label} Services (${hoursOf(single)} Hours)`
     : serviceLabels.length
       ? `${serviceLabels.join(' + ')} Services`
       : 'Manpower Services';
+  const bannerExtras = [options.skillCategory, options.show26Days ? '26 Working Days' : ''].filter(Boolean).join(' | ');
+  const serviceBanner = [options.headerTitle.trim() || autoBanner, bannerExtras].filter(Boolean).join(' | ');
   const footerService = serviceLabels.length
     ? `${serviceLabels.map((l) => l.replace(/\s+services?$/i, '')).join(' / ')} Services`
     : 'Manpower Services';
@@ -500,7 +527,7 @@ export default function QuotationDocket({
 
     const rows: BreakdownRow[] = [
       {
-        label: billingModel === 'FLAT' ? 'Basic minimum wages' : 'Basic minimum wages (26-day basis)',
+        label: options.show26Days ? 'Basic minimum wages (26-day basis)' : 'Basic minimum wages',
         value: (l) => l.basic,
       },
     ];
@@ -582,11 +609,13 @@ export default function QuotationDocket({
   const cellPad = dense ? 'px-3.5 py-1.5' : 'px-4 py-2.5';
   const termsText = showRoleSummary ? 'text-[11.5px]' : dense ? 'text-[12.5px]' : 'text-[13.5px]';
 
+  const cycleText = options.show26Days ? 'on a 26 working days per month basis' : 'on a continuous 30/31 days monthly cycle';
+
   const postsPhrase = single
     ? `Rates are for ${numberWord(num(single.count, 1) || 1)} ${single.label} ${
         (num(single.count, 1) || 1) === 1 ? 'post' : 'posts'
-      } on ${hoursOf(single)}-hour duty, on a continuous 30/31 days monthly cycle.`
-    : 'Rates are quoted per head, per post deployed, on a continuous 30/31 days monthly cycle.';
+      } on ${hoursOf(single)}-hour duty, ${cycleText}.`
+    : `Rates are quoted per head, per post deployed, ${cycleText}.`;
 
   const optionalIncluded = [
     hasBonusAny ? `Bonus (${BONUS_PERCENT}%)` : '',
@@ -607,6 +636,7 @@ export default function QuotationDocket({
   }`.trim();
 
   const engagementTerms: React.ReactNode[] = [
+    options.gstRateTerm,
     postsPhrase,
     optionalTerm,
     <>
@@ -615,14 +645,12 @@ export default function QuotationDocket({
     <>
       Monthly invoices are payable within <strong>{paymentTermsDays} calendar days</strong> of submission.
     </>,
-    <>
-      <strong>GST @ 18% extra</strong> as applicable under prevailing tax statutes (Direct / RCM).
-    </>,
     'Direct recruitment or hiring of deployed staff is prohibited without official clearance and payment of placement compensation.',
     <>
       <strong>Gender rate parity:</strong> Male and Female (Lady) Security Guard deployments carry identical rates.
     </>,
-  ];
+    ...options.extraTerms.split('\n').map((t) => t.trim()).filter(Boolean),
+  ].filter(Boolean);
 
   /* ───────── page 3 / 4 content ───────── */
   const covenants: [string, React.ReactNode][] = [
@@ -638,11 +666,9 @@ export default function QuotationDocket({
     [
       'Goods & Services Tax (GST)',
       <>
-        (a) If the Client is a corporate or registered entity, GST liability shall be governed in accordance with
-        Notification No. 29/2018-CT(R) under Section 9(3) of the CGST Act (Reverse Charge Mechanism).
+        (a) {options.gstSecurity}
         <br />
-        (b) If the Client is an unregistered entity, trust, society or individual, GST @ 18% shall be charged on the
-        Agency invoice and discharged directly by the Agency.
+        (b) {options.gstOther}
       </>,
     ],
     [

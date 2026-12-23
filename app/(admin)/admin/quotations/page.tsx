@@ -41,6 +41,7 @@ import QuotationDocket, {
   getDocketPageCount,
   getRatePageCount
 } from '@/components/admin/QuotationDocket';
+import { DEFAULT_DOCKET_OPTIONS, type DocketOptions } from '@/components/admin/QuotationDocket';
 import SurveyTransmittalLetter from '@/components/admin/SurveyTransmittalLetter';
 
 const COMPANY_DEFAULTS: DocketCompanyInfo = {
@@ -303,6 +304,15 @@ export default function QuotationsPage() {
     addNationalHoliday: false
   });
 
+  const [docketOptions, setDocketOptions] = useState<DocketOptions>(DEFAULT_DOCKET_OPTIONS);
+  const [previewZoom, setPreviewZoom] = useState(1);
+  useEffect(() => {
+    // Fit the A4 preview to phone screens (the print copy is not affected)
+    const fit = () => setPreviewZoom(Math.min(1, (window.innerWidth - 32) / 794));
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
   const [proposalSubject, setProposalSubject] = useState('Deployment of Security Guarding & Facility Management Operations');
   const [paymentTermsDays, setPaymentTermsDays] = useState<number>(7);
   const [validityDays, setValidityDays] = useState<number>(30);
@@ -590,6 +600,7 @@ export default function QuotationsPage() {
         label: p.label,
         count: p.count,
         shift: p.shift,
+        kitAmount: p.uniform,
         perHeadRate,
         lineTotal: round2(perHeadRate * p.count),
         statutory,
@@ -624,7 +635,7 @@ export default function QuotationsPage() {
           shift: cfg.shift,
           basic: Number(cfg.customBasic) || (cfg.shift === '12_HOURS' ? meta.basic12 : meta.basic8),
           flatRate: Number(cfg.flatRate) || 0,
-          uniform: Number(cfg.uniformAllowance || 250),
+          uniform: Number(cfg.uniformAllowance ?? 250),
           hasEpf: true,
           hasEsic: true,
           relieverType: cfg.relieverType,
@@ -645,7 +656,7 @@ export default function QuotationsPage() {
           shift: custom.shift,
           basic: Number(custom.customBasic) || 15000,
           flatRate: Number(custom.flatRate) || 0,
-          uniform: Number(custom.uniformAllowance || 250),
+          uniform: Number(custom.uniformAllowance ?? 250),
           hasEpf: custom.hasEpf,
           hasEsic: custom.hasEsic,
           relieverType: custom.relieverType,
@@ -701,6 +712,10 @@ export default function QuotationsPage() {
   const effectiveFlatSubOptions: FlatSubOptions =
     isViewingSaved && selectedProposal?.flat_sub_options ? selectedProposal.flat_sub_options : flatSubOptions;
 
+  const effectiveDocketOptions: DocketOptions = isViewingSaved
+    ? { ...DEFAULT_DOCKET_OPTIONS, ...(selectedProposal?.flat_sub_options as any)?.docket }
+    : docketOptions;
+
   const docClientName = (selectedProposal?.client_name || clientName || '').trim();
   const docClientAddress = (selectedProposal?.client_address || clientAddress || '').trim();
   const docRef = selectedProposal?.id || (editingProposalId ? editingProposalId : 'UNSAVED DRAFT');
@@ -729,6 +744,7 @@ export default function QuotationsPage() {
     setBuilderErrors([]);
     setEnabledPresets({ GUARD: true, SUPERVISOR: false, GUNMAN: false, HOUSEKEEPING: false });
     setCustomRoles([]);
+    setDocketOptions(DEFAULT_DOCKET_OPTIONS);
     setFlatSubOptions({ addReliever: true, addServiceCharge: true, addEpf: false, addEsic: false, addUniform: false });
     setOptionalWages({ addBonus: false, addNationalHoliday: false });
     setActivePageTab('ALL');
@@ -753,7 +769,8 @@ export default function QuotationsPage() {
     setBillingModel(prop.billing_model || 'COMPLIANCE');
     setServiceChargePercent(prop.service_charge_percent || 8);
 
-    if (prop.flat_sub_options) {
+    setDocketOptions({ ...DEFAULT_DOCKET_OPTIONS, ...prop.flat_sub_options?.docket });
+    if (prop.billing_model === 'FLAT' && prop.flat_sub_options) {
       setFlatSubOptions((prev) => ({ ...prev, addReliever: false, ...prop.flat_sub_options }));
     }
 
@@ -784,7 +801,7 @@ export default function QuotationsPage() {
               shift: s.shift || '12_HOURS',
               customBasic: s.statutory?.basic || prev[s.role].customBasic,
               flatRate: s.flatBreakup?.baseRate || s.perHeadRate || prev[s.role].flatRate,
-              uniformAllowance: s.statutory?.uniform || 250,
+              uniformAllowance: s.kitAmount ?? s.statutory?.uniform ?? 250,
               relieverType: s.statutory?.reliever ? 'PERCENT' : 'NIL',
               relieverCustomValue: s.statutory?.reliever ? relieverPercentFrom(s.statutory) : 0
             }
@@ -801,7 +818,7 @@ export default function QuotationsPage() {
             hasEsic: s.customConfig?.hasEsic ?? true,
             relieverType: s.customConfig?.relieverType || (s.statutory?.reliever ? 'PERCENT' : 'NIL'),
             relieverCustomValue: s.customConfig?.relieverCustomValue ?? (s.statutory?.reliever ? relieverPercentFrom(s.statutory) : 0),
-            uniformAllowance: s.statutory?.uniform || 250
+            uniformAllowance: s.kitAmount ?? s.statutory?.uniform ?? 250
           });
         }
       });
@@ -861,7 +878,7 @@ export default function QuotationsPage() {
       payment_terms_days: paymentTermsDays,
       validity_days: validityDays,
       billing_model: billingModel,
-      flat_sub_options: billingModel === 'FLAT' ? flatSubOptions : null,
+      flat_sub_options: { ...(billingModel === 'FLAT' ? flatSubOptions : {}), docket: docketOptions },
       service_charge_percent: serviceChargePercent,
       service_items: activeChosenServices,
       total_amount: totalMonthlyBilling,
@@ -1432,6 +1449,64 @@ export default function QuotationsPage() {
                 </details>
               </div>
 
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
+                <h3 className="text-[13px] font-black uppercase text-slate-900">Header &amp; terms</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="text-xs font-bold text-slate-700">
+                    Header title (blank = automatic)
+                    <input
+                      value={docketOptions.headerTitle}
+                      onChange={(e) => setDocketOptions((o) => ({ ...o, headerTitle: e.target.value }))}
+                      placeholder="e.g. Security & Housekeeping Services (8 Hours)"
+                      className="mt-1 w-full p-2 border border-slate-300 rounded-lg text-base sm:text-xs"
+                    />
+                  </label>
+                  <label className="text-xs font-bold text-slate-700">
+                    Manpower category
+                    <select
+                      value={docketOptions.skillCategory}
+                      onChange={(e) => setDocketOptions((o) => ({ ...o, skillCategory: e.target.value }))}
+                      className="mt-1 w-full p-2 border border-slate-300 rounded-lg bg-white text-base sm:text-xs"
+                    >
+                      <option value="">Do not show</option>
+                      {['Unskilled', 'Semi-skilled', 'Skilled', 'Highly skilled'].map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 py-1 text-xs font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5"
+                    checked={docketOptions.show26Days}
+                    onChange={(e) => setDocketOptions((o) => ({ ...o, show26Days: e.target.checked }))}
+                  />
+                  We provide 26 working days service (show on quotation)
+                </label>
+                <details>
+                  <summary className="cursor-pointer py-1 text-xs font-bold text-red-700">Edit GST and extra terms</summary>
+                  {(
+                    [
+                      ['gstRateTerm', 'GST point (rate page, point 1)'],
+                      ['gstSecurity', 'Terms page GST (a)'],
+                      ['gstOther', 'Terms page GST (b)'],
+                      ['extraTerms', 'Extra rate-page terms (one per line)']
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="mt-2 block text-xs font-bold text-slate-700">
+                      {label}
+                      <textarea
+                        rows={4}
+                        value={docketOptions[key]}
+                        onChange={(e) => setDocketOptions((o) => ({ ...o, [key]: e.target.value }))}
+                        className="mt-1 w-full p-2 border border-slate-300 rounded-lg font-normal text-base sm:text-xs"
+                      />
+                    </label>
+                  ))}
+                </details>
+              </div>
+
               <StepHeader n={3} title="Rate model & wage options" hint="Statutory or flat rate, plus optional Bonus / National holiday." />
             {/* Rate model + optional wage components */}
             <div className="p-4 rounded-2xl border bg-slate-50 border-slate-200 space-y-3">
@@ -1707,10 +1782,12 @@ export default function QuotationsPage() {
                                 <label className="text-[10px] font-mono font-bold text-slate-500 uppercase">Kit/Leaves (₹):</label>
                                 <input
                                   type="number"
-                                  value={cfg.uniformAllowance}
+                                  value={cfg.uniformAllowance || ''}
+                                  placeholder="0"
                                   onChange={(e) => {
                                     const val = Number(e.target.value);
                                     setPresetConfigs((p) => ({ ...p, [role]: { ...p[role], uniformAllowance: val } }));
+                                    if (val > 0) setFlatSubOptions((o) => ({ ...o, addUniform: true }));
                                   }}
                                   className="w-16 px-2 py-1 font-mono font-bold text-xs bg-white border border-slate-300 rounded-lg outline-none text-slate-900"
                                   placeholder="250"
@@ -1929,7 +2006,7 @@ export default function QuotationsPage() {
                                     custom.hasEsic,
                                     custom.relieverType,
                                     Number(custom.relieverCustomValue) || 0,
-                                    Number(custom.uniformAllowance || 250),
+                                    Number(custom.uniformAllowance ?? 250),
                                     serviceChargePercent,
                                     optionalWages
                                   ).grandTotal
@@ -1953,6 +2030,22 @@ export default function QuotationsPage() {
                                   setCustomRoles((p) => p.map((r) => (r.id === custom.id ? { ...r, flatRate: val } : r)));
                                 }}
                                 className="w-full p-1.5 border border-slate-200 rounded-lg font-mono font-bold text-xs text-red-700"
+                              />
+                            </div>
+                            <div>
+                              <span className="block text-[9px] font-mono text-slate-400 uppercase">Kit/Leaves (₹)</span>
+                              <input
+                                type="number"
+                                min={0}
+                                inputMode="numeric"
+                                placeholder="0"
+                                value={custom.uniformAllowance || ''}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value);
+                                  setCustomRoles((r) => r.map((x) => (x.id === custom.id ? { ...x, uniformAllowance: val } : x)));
+                                  if (val > 0) setFlatSubOptions((o) => ({ ...o, addUniform: true }));
+                                }}
+                                className="w-full p-1.5 border border-slate-200 rounded-lg font-mono font-bold text-xs"
                               />
                             </div>
                             <div>
@@ -2367,7 +2460,7 @@ export default function QuotationsPage() {
 
           {/* On-Screen Preview Area */}
           <div className="print:hidden w-full overflow-x-auto pb-4">
-            <div className="w-[210mm] mx-auto flex flex-col gap-8">
+            <div className="w-[210mm] mx-auto flex flex-col gap-8" style={{ zoom: previewZoom }}>
               {activePageTab === 'COVER_LETTER' ? (
                 <div className="rounded-2xl border border-slate-200 shadow-xl overflow-hidden bg-white">
                   <SurveyTransmittalLetter
@@ -2406,6 +2499,7 @@ export default function QuotationsPage() {
                     effectiveMarginPercent={effectiveMarginPercent}
                     flatSubOptions={effectiveFlatSubOptions}
                     isApproved={isApproved}
+                    options={effectiveDocketOptions}
                   />
                 ))
               )}
@@ -2455,6 +2549,7 @@ export default function QuotationsPage() {
                 effectiveMarginPercent={effectiveMarginPercent}
                     flatSubOptions={effectiveFlatSubOptions}
                 isApproved={isApproved}
+                options={effectiveDocketOptions}
               />
             ))
           )}
