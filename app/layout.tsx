@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import PwaSplash from '@/components/PwaSplash';
 
 export const viewport: Viewport = {
   themeColor: '#B91C1C',
@@ -24,6 +25,16 @@ export const metadata: Metadata = {
     'armed bank gunmen madhya pradesh',
     'vidhya security force',
   ],
+  manifest: '/site.webmanifest',
+  icons: {
+    icon: [
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180' }],
+  },
+  appleWebApp: { capable: true, title: 'VSF Panel', statusBarStyle: 'default' },
   authors: [{ name: 'Anil Dhariwal' }],
   creator: 'Vidhya Security Force & Housekeeping Services',
   publisher: 'Vidhya Security Force',
@@ -75,6 +86,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="h-full">
       <body className="h-full antialiased bg-white text-slate-900 font-sans selection:bg-red-700 selection:text-white">
+        <PwaSplash />
         {children}
       </body>
     </html>
