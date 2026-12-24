@@ -23,15 +23,17 @@ export async function POST(req: Request) {
     .eq('users.status', 'ACTIVE');
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  const failed: string[] = [];
   await Promise.all(
     (subs ?? []).map((s) =>
       sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(record))
         .catch(async (e) => {
+          failed.push(`${e.statusCode ?? ''} ${e.body || e.message}`.trim().slice(0, 200));
           if (e.statusCode === 404 || e.statusCode === 410) {
             await db.from('push_subscriptions').delete().eq('endpoint', s.endpoint);
           }
         })
     )
   );
-  return NextResponse.json({ sent: subs?.length ?? 0 });
+  return NextResponse.json({ delivered: (subs?.length ?? 0) - failed.length, failed });
 }
