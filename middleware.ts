@@ -89,6 +89,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   // Matches all routes except static assets, media, and public metadata
   matcher: [
-    '/((?!api/|_next/static/|_next/image|assets/|favicon.ico|sitemap.xml|robots.txt|push-sw.js|site.webmanifest|icon-192.png|icon-512.png|icon-maskable-512.png|apple-touch-icon.png|favicon-16x16.png|favicon-32x32.png).*)',
+    '/((?!api/|_next/static/|_next/image|assets/|favicon.ico|sitemap.xml|robots.txt|push-sw.js|badge-96.png|site.webmanifest|icon-192.png|icon-512.png|icon-maskable-512.png|apple-touch-icon.png|favicon-16x16.png|favicon-32x32.png).*)',
   ],
 };
