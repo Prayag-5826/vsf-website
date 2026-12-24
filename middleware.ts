@@ -1,11 +1,4 @@
-import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-
-type CookieToSet = {
-  name: string;
-  value: string;
-  options?: CookieOptions;
-};
 
 export async function middleware(request: NextRequest) {
   const hostname = request.headers.get('host') || '';
@@ -31,50 +24,28 @@ export async function middleware(request: NextRequest) {
     response = NextResponse.rewrite(rewriteUrl);
   }
 
-  // 3. Verify SSO Session Cookies First
-  const ssoSession = request.cookies.get('vsf_user_session');
-  const universalToken = request.cookies.get('vsf_universal_token');
-  let hasValidSession = Boolean(ssoSession?.value || universalToken?.value);
-
-  // 4. Verify Supabase Session if SSO Cookies are Absent
+  // 3. Ask the database who owns this session token. A cookie merely existing proves nothing.
+  const token = request.cookies.get('vsf_universal_token')?.value;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  let hasValidSession = false;
 
-  if (!hasValidSession && supabaseUrl && supabaseAnonKey) {
+  if ((isAccessingAdmin || isLoginPage) && token && supabaseUrl && anonKey) {
     try {
-      const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
-        cookies: {
-          getAll() {
-            return request.cookies.getAll();
-          },
-          setAll(cookiesToSet: CookieToSet[]) {
-            cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-
-            // Re-apply rewrite header state if on admin subdomain
-            if (isAdminSubdomain) {
-              const rewriteUrl = request.nextUrl.clone();
-              rewriteUrl.pathname = effectivePath;
-              response = NextResponse.rewrite(rewriteUrl);
-            } else {
-              response = NextResponse.next({ request });
-            }
-
-            cookiesToSet.forEach(({ name, value, options }) =>
-              response.cookies.set(name, value, options)
-            );
-          },
+      const res = await fetch(`${supabaseUrl}/rest/v1/rpc/app_me`, {
+        method: 'POST',
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
+          'x-session-token': token,
+          'Content-Type': 'application/json',
         },
+        body: '{}',
+        cache: 'no-store',
       });
-
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (user) {
-        hasValidSession = true;
-      }
+      hasValidSession = res.ok && Boolean((await res.json())?.id);
     } catch (error) {
-      console.error('Middleware Auth Execution Error:', error);
+      console.error('Middleware session check failed:', error);
     }
   }
 
@@ -95,11 +66,10 @@ export async function middleware(request: NextRequest) {
   // 6. Authenticated User Accessing Login Page -> Redirect to Admin
   if (isLoginPage && hasValidSession) {
     const redirectParam = request.nextUrl.searchParams.get('redirect');
-    if (
-      redirectParam &&
-      (redirectParam.startsWith('https://field.vidhyasecurityforce.in') ||
-        redirectParam.startsWith('http://localhost'))
-    ) {
+    // Compare the exact origin: startsWith would also accept look-alike domains
+    const allowed = ['https://field.vidhyasecurityforce.in'];
+    if (process.env.NODE_ENV !== 'production') allowed.push('http://localhost:5173');
+    if (redirectParam && URL.canParse(redirectParam) && allowed.includes(new URL(redirectParam).origin)) {
       return NextResponse.redirect(new URL(redirectParam));
     }
 
@@ -119,6 +89,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   // Matches all routes except static assets, media, and public metadata
   matcher: [
-    '/((?!api/|_next/static/|_next/image|assets/|favicon.ico|sitemap.xml|robots.txt).*)',
+    '/((?!api/|_next/static/|_next/image|assets/|favicon.ico|sitemap.xml|robots.txt|push-sw.js|site.webmanifest|icon-192.png|icon-512.png|icon-maskable-512.png|apple-touch-icon.png|favicon-16x16.png|favicon-32x32.png).*)',
   ],
 };
