@@ -126,6 +126,8 @@ export function validateGuard(
     hasBankAccount?: boolean;
     /** Result of the live IFSC lookup. */
     ifscStatus?: IfscStatus;
+    /** New registrations need a date of birth (it is part of the login ID). */
+    requireDob?: boolean;
   }
 ): ValidationResult {
   const errors: Record<string, string> = {};
@@ -175,6 +177,9 @@ export function validateGuard(
   }
 
   const dob = parseIso(f.date_of_birth);
+  if (!f.date_of_birth && ctx.requireDob) {
+    errors.date_of_birth = 'Date of birth is required for a new registration (it is used for the login ID).';
+  }
   if (f.date_of_birth) {
     if (!dob) errors.date_of_birth = 'Enter a valid date of birth.';
     else if (dob.getTime() > today.getTime()) errors.date_of_birth = 'Date of birth cannot be in the future.';
