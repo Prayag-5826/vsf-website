@@ -34,8 +34,7 @@ export default function AboutPage() {
     { label: 'ESIC Corporate Code', value: '18000237700000999' },
     { label: 'GSTIN Registration', value: '23AQRPD0652Q2ZI' },
     { label: 'Professional Tax (PT)', value: '79479022051' },
-    { label: 'Income Tax PAN', value: 'AQRPD0652Q' },
-    { label: 'Headquarters Location', value: '012 A Block, Treasure Town, Indore (M.P.)' },
+    { label: 'Headquarters Location', value: '012, A-Block, EWS Apartment, Treasure Town, Bijalpur, Indore 452012' },
   ];
 
   const milestones = [
@@ -116,11 +115,11 @@ export default function AboutPage() {
               <div className="rounded-xl bg-slate-50 p-4 border border-slate-100">
                 <span className="font-sans text-[10px] text-slate-400 uppercase tracking-tight font-semibold">Statutory Standard</span>
                 <div className="font-heading text-base font-bold text-[#0F172A] mt-0.5">100% EPF &amp; ESIC</div>
-                <div className="text-[11px] text-emerald-600 font-medium mt-1">Zero Client Liability</div>
+                <div className="text-[11px] text-emerald-600 font-medium mt-1">Monthly Challan Proofs</div>
               </div>
               <div className="rounded-xl bg-slate-50 p-4 border border-slate-100">
-                <span className="font-sans text-[10px] text-slate-400 uppercase tracking-tight font-semibold">Leadership Experience</span>
-                <div className="font-heading text-base font-bold text-[#0F172A] mt-0.5">10+ Years</div>
+                <span className="font-sans text-[10px] text-slate-400 uppercase tracking-tight font-semibold">Agency Founded</span>
+                <div className="font-heading text-base font-bold text-[#0F172A] mt-0.5">Since 2014</div>
                 <div className="text-[11px] text-slate-500 font-medium mt-1">Led by Anil Dhariwal</div>
               </div>
             </div>
@@ -190,7 +189,7 @@ export default function AboutPage() {
                 Certified Legal Registrations &amp; Licenses
               </h2>
               <p className="font-sans text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Vidhya Security Force operates under full certification by the Government of Madhya Pradesh, safeguarding our principal clients from labor liabilities or statutory penalties:
+                Vidhya Security Force operates under full certification by the Government of Madhya Pradesh, and shares compliance records with principal employers:
               </p>
             </div>
 

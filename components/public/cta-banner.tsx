@@ -19,7 +19,7 @@ export function CtaBanner() {
             <div className="max-w-2xl text-center lg:text-left space-y-3">
               <div className="inline-flex items-center gap-2 rounded-md bg-amber-400/10 border border-amber-400/30 px-3 py-1 text-xs font-heading font-bold uppercase tracking-wider text-amber-300">
                 <MapPin className="h-3.5 w-3.5" />
-                <span>Active Across All 55 Districts of MP</span>
+                <span>Licensed for All 55 Districts of MP</span>
               </div>
 
               <h2 className="font-heading text-2xl sm:text-3xl lg:text-4xl font-black uppercase tracking-tight text-white leading-tight">
@@ -27,7 +27,7 @@ export function CtaBanner() {
               </h2>
 
               <p className="font-sans text-sm sm:text-base text-slate-300 leading-relaxed">
-                PSARA-certified industrial guards, armed security sentries, and corporate facility housekeeping teams deployed within 24 to 48 hours anywhere in Madhya Pradesh.
+                PSARA-certified industrial guards, armed security sentries, and corporate facility housekeeping teams available across Madhya Pradesh. Share your site details for a deployment timeline.
               </p>
             </div>
 

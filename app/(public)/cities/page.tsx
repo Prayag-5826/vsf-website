@@ -189,57 +189,80 @@ const districtSlug = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)+/g, '');
 
+// Regional grouping for the directory
+const districtRegions: { region: string; districts: string[] }[] = [
+  { region: 'Malwa', districts: ['Indore', 'Dhar', 'Jhabua', 'Alirajpur', 'Ratlam'] },
+  { region: 'Ujjain', districts: ['Ujjain', 'Dewas', 'Shajapur', 'Agar Malwa', 'Mandsaur', 'Neemuch'] },
+  { region: 'Nimar', districts: ['Khandwa', 'Khargone', 'Barwani', 'Burhanpur'] },
+  { region: 'Bhopal', districts: ['Bhopal', 'Sehore', 'Raisen', 'Rajgarh', 'Vidisha', 'Harda', 'Hoshangabad (Narmadapuram)', 'Betul'] },
+  { region: 'Gwalior / Chambal', districts: ['Gwalior', 'Shivpuri', 'Guna', 'Ashoknagar', 'Datia', 'Morena', 'Bhind', 'Sheopur'] },
+  { region: 'Mahakoshal', districts: ['Jabalpur', 'Katni', 'Narsinghpur', 'Chhindwara', 'Seoni', 'Mandla', 'Dindori', 'Balaghat', 'Pandhurna'] },
+  { region: 'Vindhya', districts: ['Rewa', 'Satna', 'Sidhi', 'Singrauli', 'Mauganj', 'Maihar', 'Shahdol', 'Anuppur', 'Umaria'] },
+  { region: 'Bundelkhand', districts: ['Sagar', 'Damoh', 'Panna', 'Chhatarpur', 'Tikamgarh', 'Niwari'] }
+];
+
 export default function CitiesHubPage() {
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'SecurityService',
-    'name': 'Vidhya Security Force & Housekeeping Services',
-    'description': 'Govt PSARA licensed security guard and mechanized facility housekeeping deployment across all 55 districts of Madhya Pradesh.',
-    'url': 'https://vidhyasecurityforce.in/cities',
-    'telephone': '+919826259292',
-    'priceRange': '₹₹',
-    'areaServed': allMpDistricts.map((dist) => ({
-      '@type': 'City',
-      'name': dist,
-      'containedInPlace': {
-        '@type': 'State',
-        'name': 'Madhya Pradesh'
-      }
-    })),
-    'hasOfferCatalog': {
-      '@type': 'OfferCatalog',
-      'name': 'Madhya Pradesh Manpower & Security Services',
-      'itemListElement': [
-        {
-          '@type': 'Offer',
-          'itemOffered': {
-            '@type': 'Service',
-            'name': 'Armed & Static Security Guard Deployment'
+    '@graph': [
+      {
+        '@type': 'SecurityService',
+        'name': 'Vidhya Security Force & Housekeeping Services',
+        'description': 'Govt PSARA licensed security guard and mechanized facility housekeeping deployment across all 55 districts of Madhya Pradesh.',
+        'url': 'https://vidhyasecurityforce.in/cities',
+        'telephone': '+919826259292',
+        'priceRange': '₹₹',
+        'areaServed': allMpDistricts.map((dist) => ({
+          '@type': 'City',
+          'name': dist,
+          'containedInPlace': {
+            '@type': 'State',
+            'name': 'Madhya Pradesh'
           }
-        },
-        {
-          '@type': 'Offer',
-          'itemOffered': {
-            '@type': 'Service',
-            'name': 'Factory Gate Material & Loss Prevention Sentry'
-          }
-        },
-        {
-          '@type': 'Offer',
-          'itemOffered': {
-            '@type': 'Service',
-            'name': 'VIP Bouncers & Event Crowd Control Marshals'
-          }
-        },
-        {
-          '@type': 'Offer',
-          'itemOffered': {
-            '@type': 'Service',
-            'name': 'Mechanized Industrial & Office Housekeeping'
-          }
+        })),
+        'hasOfferCatalog': {
+          '@type': 'OfferCatalog',
+          'name': 'Madhya Pradesh Manpower & Security Services',
+          'itemListElement': [
+            {
+              '@type': 'Offer',
+              'itemOffered': {
+                '@type': 'Service',
+                'name': 'Armed & Static Security Guard Deployment'
+              }
+            },
+            {
+              '@type': 'Offer',
+              'itemOffered': {
+                '@type': 'Service',
+                'name': 'Factory Gate Material & Loss Prevention Sentry'
+              }
+            },
+            {
+              '@type': 'Offer',
+              'itemOffered': {
+                '@type': 'Service',
+                'name': 'VIP Bouncers & Event Crowd Control Marshals'
+              }
+            },
+            {
+              '@type': 'Offer',
+              'itemOffered': {
+                '@type': 'Service',
+                'name': 'Mechanized Industrial & Office Housekeeping'
+              }
+            }
+          ]
         }
-      ]
-    }
+      },
+      {
+        '@type': 'BreadcrumbList',
+        'itemListElement': [
+          { '@type': 'ListItem', 'position': 1, 'name': 'Home', 'item': 'https://vidhyasecurityforce.in' },
+          { '@type': 'ListItem', 'position': 2, 'name': 'Cities', 'item': 'https://vidhyasecurityforce.in/cities' }
+        ]
+      }
+    ]
   };
 
   return (
@@ -308,7 +331,7 @@ export default function CitiesHubPage() {
               <div className="rounded-xl bg-slate-50 p-4 border border-slate-100">
                 <span className="font-sans text-[10px] text-slate-400 uppercase tracking-tight font-semibold">Statutory Assurance</span>
                 <div className="font-heading text-base font-bold text-[#0F172A] mt-0.5">100% EPF &amp; ESIC</div>
-                <div className="text-[11px] text-emerald-600 font-medium mt-1">Zero Client Liability</div>
+                <div className="text-[11px] text-emerald-600 font-medium mt-1">Monthly Challan Proofs</div>
               </div>
             </div>
           </div>
@@ -423,17 +446,30 @@ export default function CitiesHubPage() {
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-2">
-              {allMpDistricts.map((district, idx) => (
-                <Link
-                  key={idx}
-                  href={`/cities/${districtSlug(district)}`}
-                  title={`Security guard & housekeeping services in ${district}`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 font-sans text-xs font-medium text-slate-700 hover:border-red-700/40 hover:text-red-700 transition-colors"
-                >
-                  <MapPin className="h-3 w-3 text-red-700" />
-                  <span>{district}</span>
-                </Link>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 pt-2">
+              {districtRegions.map(({ region, districts }) => (
+                <div key={region} className="border-t border-slate-100 pt-4 space-y-3">
+                  <h3 className="font-heading text-sm font-bold uppercase tracking-wide text-[#0F172A]">
+                    {region} Region
+                    <span className="ml-2 rounded border border-amber-200/60 bg-amber-50 px-2 py-0.5 text-[10px] text-amber-700">
+                      {districts.length} Districts
+                    </span>
+                  </h3>
+                  <ul className="flex flex-wrap gap-2">
+                    {districts.map((district) => (
+                      <li key={district}>
+                        <Link
+                          href={`/cities/${districtSlug(district)}`}
+                          title={`Security guard & housekeeping services in ${district}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 font-sans text-xs font-medium text-slate-700 hover:border-red-700/40 hover:text-red-700 transition-colors"
+                        >
+                          <MapPin className="h-3 w-3 text-red-700" />
+                          <span>{district}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
             </div>
           </section>

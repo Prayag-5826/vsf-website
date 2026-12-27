@@ -33,6 +33,7 @@ export default function ContactPage() {
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'LocalBusiness',
+    '@id': 'https://vidhyasecurityforce.in/#organization',
     'name': 'Vidhya Security Force & Housekeeping Services',
     'image': 'https://vidhyasecurityforce.in/assets/img/logo/logo.png',
     'telephone': '+919826259292',
@@ -224,7 +225,7 @@ export default function ContactPage() {
                 <Shield className="h-4 w-4" />
               </div>
               <div className="font-heading font-bold text-slate-900 uppercase text-[11px]">100% PSARA Licensed</div>
-              <div className="text-slate-500 text-[11px]">Full compliance with zero client liability.</div>
+              <div className="text-slate-500 text-[11px]">Compliance proofs with every invoice.</div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1 text-center shadow-xs">

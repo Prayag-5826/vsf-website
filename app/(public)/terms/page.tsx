@@ -93,7 +93,7 @@ export default function TermsOfServicePage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-3">
             <h2 className="font-heading text-lg sm:text-xl font-bold uppercase tracking-tight text-[#0F172A] flex items-center gap-2">
               <span className="flex h-6 w-6 items-center justify-center rounded-md bg-red-50 text-red-700 text-xs font-mono">02</span>
-              Statutory Compliance &amp; Zero Client Liability
+              Statutory Compliance &amp; Employer Responsibilities
             </h2>
             <p className="font-sans text-sm text-slate-600 leading-relaxed">
               As an established, compliant contractor, Vidhya Security Force assumes full responsibility as the direct employer of all deployed staff:

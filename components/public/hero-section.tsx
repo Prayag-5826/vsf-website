@@ -19,7 +19,7 @@ export function HeroSection() {
       <div className="absolute inset-0 z-0">
         <Image
           src="/assets/img/hero/hero-guard.webp"
-          alt="Vidhya Security Force Guard On Site"
+          alt="Vidhya Security Force security guard on duty"
           fill
           priority
           sizes="100vw"
@@ -52,7 +52,7 @@ export function HeroSection() {
 
             {/* Main Headline */}
             <h1 className="font-heading text-3xl font-black uppercase tracking-tight text-white sm:text-5xl lg:text-[46px] leading-[1.15]">
-              Disciplined Security &amp; Facility Guarding Across MP
+              Security Guard Agency in Indore &amp; Across Madhya Pradesh
             </h1>
 
             {/* Subtext */}
@@ -77,7 +77,7 @@ export function HeroSection() {
               <div className="flex items-center gap-2.5 rounded-lg border border-slate-700 bg-slate-900/80 px-3.5 py-2.5 backdrop-blur-xs">
                 <MapPin className="h-4 w-4 text-amber-400 shrink-0" />
                 <span className="font-sans font-medium text-slate-100">
-                  Active in All 55 MP Districts
+                  Licensed for All 55 MP Districts
                 </span>
               </div>
               <div className="flex items-center gap-2.5 rounded-lg border border-slate-700 bg-slate-900/80 px-3.5 py-2.5 backdrop-blur-xs">
@@ -115,8 +115,8 @@ export function HeroSection() {
               <Users className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div>
-              <div className="font-heading text-lg sm:text-xl font-extrabold text-white">350+</div>
-              <div className="font-sans text-[11px] text-slate-400">Active Duty Guards</div>
+              <div className="font-heading text-lg sm:text-xl font-extrabold text-white">Since 2014</div>
+              <div className="font-sans text-[11px] text-slate-400">Serving from Indore</div>
             </div>
           </div>
 
@@ -125,8 +125,8 @@ export function HeroSection() {
               <Building2 className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div>
-              <div className="font-heading text-lg sm:text-xl font-extrabold text-white">80+</div>
-              <div className="font-sans text-[11px] text-slate-400">Client Deployments</div>
+              <div className="font-heading text-lg sm:text-xl font-extrabold text-white">PSARA</div>
+              <div className="font-sans text-[11px] text-slate-400">Licensed Agency</div>
             </div>
           </div>
 
@@ -135,8 +135,8 @@ export function HeroSection() {
               <Award className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div>
-              <div className="font-heading text-lg sm:text-xl font-extrabold text-white">100%</div>
-              <div className="font-sans text-[11px] text-slate-400">Statutory Compliant</div>
+              <div className="font-heading text-lg sm:text-xl font-extrabold text-white">EPF &amp; ESIC</div>
+              <div className="font-sans text-[11px] text-slate-400">Registered Employer</div>
             </div>
           </div>
 
@@ -145,8 +145,8 @@ export function HeroSection() {
               <Clock className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div>
-              <div className="font-heading text-lg sm:text-xl font-extrabold text-white">15 Min</div>
-              <div className="font-sans text-[11px] text-slate-400">QRT Response Time</div>
+              <div className="font-heading text-lg sm:text-xl font-extrabold text-white">55</div>
+              <div className="font-sans text-[11px] text-slate-400">Districts Under Licence</div>
             </div>
           </div>
         </div>

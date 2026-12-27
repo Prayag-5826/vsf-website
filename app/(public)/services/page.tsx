@@ -20,7 +20,7 @@ import { Navbar } from '@/components/public/navbar';
 import Footer from '@/components/public/footer';
 
 export const metadata: Metadata = {
-  title: 'Best Security Guard & Housekeeping Services in Indore, MP | Vidhya Security Force',
+  title: 'Security Guard & Housekeeping Services in Indore | Vidhya Security Force',
   description:
     'Govt. PSARA-licensed private security and mechanized housekeeping services across Indore, Pithampur & all 55 MP districts. 100% EPF/ESIC statutory compliance.',
   alternates: {

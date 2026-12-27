@@ -35,7 +35,10 @@ interface CityData {
   capabilities: string[];
   hardwareDeployed: string[];
   complianceSpecs: { label: string; value: string }[];
+  localOperationalSummary: string;
 }
+
+type BaseCityData = Omit<CityData, 'localOperationalSummary'>;
 
 // Complete Master List of All 55 Madhya Pradesh Districts
 export const allMpDistrictsList = [
@@ -51,7 +54,7 @@ export const allMpDistrictsList = [
 export const formatSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
 
 // Deep Localized Profiles for Primary Commercial Hubs
-const primaryDistrictDirectory: Record<string, CityData> = {
+const primaryDistrictDirectory: Record<string, BaseCityData> = {
   indore: {
     name: 'Indore',
     tagline: 'Central Operations Command & Rapid Mobilization Hub',
@@ -302,19 +305,169 @@ const primaryDistrictDirectory: Record<string, CityData> = {
     hardwareDeployed: ['Under-Vehicle Mirrors', 'Search Floodlights', 'Wet & Dry Vacuums', 'Two-Way Radios'],
     complianceSpecs: [
       { label: 'PSARA License', value: 'Govt. PSARA Licensed' },
-      { label: 'Labor Laws', value: 'Zero Statutory Liability' },
+      { label: 'Labor Laws', value: 'Monthly Challan Proofs' },
       { label: 'Wage Standards', value: 'MP Minimum Wages Act' },
       { label: 'Supervision', value: 'Active Night Audits' },
     ]
   }
 };
 
-// Programmatic Generator for Remaining 48 Districts to Guarantee 100% Indexing
+// ---------------------------------------------------------------------------
+// Sector-driven content: capabilities and tooling follow each district's economy
+// ---------------------------------------------------------------------------
+type SectorKind =
+  | 'heavy'
+  | 'industrial'
+  | 'agro'
+  | 'logistics'
+  | 'commercial'
+  | 'institutional'
+  | 'hospitality'
+  | 'residential';
+
+interface SectorPlaybook {
+  pattern: RegExp;
+  capabilities: string[];
+  tools: string[];
+}
+
+const sectorPlaybooks: Record<SectorKind, SectorPlaybook> = {
+  heavy: {
+    pattern: /mining|mine|cement|coal|power|thermal|quarr|limestone|stone|steel|mineral/i,
+    capabilities: [
+      'Weighbridge Slip & Tonnage Verification',
+      'Perimeter Floodlight Patrols',
+      'Truck Dispatch & Gate Pass Audits'
+    ],
+    tools: ['Perimeter Search Floodlights', 'Under-Vehicle Search Mirrors', 'Industrial PPE Kits']
+  },
+  industrial: {
+    pattern: /manufactur|industr|factor|textile|pharma|auto|chemical|\bplants?\b|engineering/i,
+    capabilities: [
+      'Inward/Outward Material Challan Control',
+      'Shift-Change Frisking & Loss Prevention',
+      'Shopfloor Degreasing & Corridor Care'
+    ],
+    tools: ['Handheld Metal Detectors', 'Gate Entry Registers', 'Wet & Dry Vacuums']
+  },
+  agro: {
+    pattern: /agro|agri|mandi|food|soya|soybean|cotton|grain|pulse|spice|orange|banana|dairy|horticulture/i,
+    capabilities: [
+      'Godown Stock & Bag-Count Watch',
+      'Mandi Season Gate Control',
+      'Processing Unit Night Guarding'
+    ],
+    tools: ['Stock Movement Registers', 'Long-Range Torches', 'Heavy-Duty Sweeping Equipment']
+  },
+  logistics: {
+    pattern: /warehous|logistic|transport|rail|depot|storage/i,
+    capabilities: [
+      'Loading Bay & Seal Verification',
+      'Vehicle Entry/Exit Logging',
+      'Stockyard Night Patrols'
+    ],
+    tools: ['Vehicle Movement Registers', 'Under-Vehicle Search Mirrors', 'Two-Way Radios']
+  },
+  commercial: {
+    pattern: /commerc|retail|bank|market|showroom|trade|trading|jewel|\bmalls?\b/i,
+    capabilities: [
+      'Retail Entry & Visitor Access Control',
+      'Armed Guarding for Bank Branches & Vaults',
+      'Opening & Closing Hour Cash Area Watch'
+    ],
+    tools: ['Handheld Metal Detectors', 'Visitor Badges & Registers', 'Sentry Batons & Torches']
+  },
+  institutional: {
+    pattern: /hospital|college|educat|school|universit|govern|institut|office|campus|medical|administrat/i,
+    capabilities: [
+      'Campus Gate & Visitor Management',
+      'Scheduled Campus & Washroom Sanitization',
+      'Ward, Block & Parking Area Guarding'
+    ],
+    tools: ['Color-Coded Cleaning Carts', 'Microfiber Mops', 'Visitor Badges & Registers']
+  },
+  hospitality: {
+    pattern: /touris|temple|hotel|pilgrim|heritage|wildlife|resort|religio|hospitality|event/i,
+    capabilities: [
+      'Visitor Queue & Crowd Management',
+      'Hotel & Resort Entry Security',
+      'Guest Area Housekeeping'
+    ],
+    tools: ['Crowd Control Stanchions', 'Acoustic Earpieces', 'Microfiber Dust Mops']
+  },
+  residential: {
+    pattern: /residen|societ|township|colon|housing/i,
+    capabilities: [
+      'Society Gate & Visitor Verification',
+      'Night Foot Patrols Across Blocks',
+      'Common Area Housekeeping'
+    ],
+    tools: ['Visitor Entry Registers', 'Walkie-Talkie Radios', 'Heavy Duty Search Torches']
+  }
+};
+
+const defaultCapabilities = [
+  'Main Gate Access Control & Visitor Badging',
+  '24/7 Foot Patrols & Night Perimeter Checks',
+  'Commercial Sweeping & Washroom Sanitization',
+  'Material Dispatch Challan Verification'
+];
+const defaultTools = ['Handheld Metal Detectors', 'Walkie-Talkie Radios', 'Microfiber Wet/Dry Mops', 'Heavy Duty Search Torches'];
+
+// Kinds in the order the district lists its sectors (main sector first)
+function sectorKinds(sectors: string[]): SectorKind[] {
+  const kinds: SectorKind[] = [];
+  for (const sector of sectors) {
+    for (const kind of Object.keys(sectorPlaybooks) as SectorKind[]) {
+      if (!kinds.includes(kind) && sectorPlaybooks[kind].pattern.test(sector)) kinds.push(kind);
+    }
+  }
+  return kinds;
+}
+
+// Takes one item per matched sector in turn; `seed` varies the starting item between districts
+function blend(kinds: SectorKind[], key: 'capabilities' | 'tools', fallback: string[], seed: number): string[] {
+  const picked: string[] = [];
+  for (let round = 0; round < 3 && picked.length < 4; round++) {
+    for (const kind of kinds) {
+      const list = sectorPlaybooks[kind][key];
+      const item = list[(seed + round) % list.length];
+      if (picked.length < 4 && !picked.includes(item)) picked.push(item);
+    }
+  }
+  for (const item of fallback) {
+    if (picked.length < 4 && !picked.includes(item)) picked.push(item);
+  }
+  return picked;
+}
+
+function buildLocalSummary(data: BaseCityData, seed: number): string {
+  const { name, division } = data;
+  const areas = data.districts.slice(0, 3).join('; ');
+  const sectors = data.sectors.slice(0, 3).join('; ');
+  const focus = data.capabilities.slice(0, 2).join(' and ');
+
+  const variants = [
+    `${name} (${division}) has its own guarding profile. The main client environments here are ${sectors}. Site planning covers localities such as ${areas}, with post orders built around ${focus}.`,
+    `In ${name}, part of ${division}, a deployment plan starts with location: ${areas}. The local economy points to ${sectors}, so the duty roster gives priority to ${focus}.`,
+    `Sites in ${name} are mostly shaped by ${sectors}. For properties in ${areas} (${division}), we scope guard posts and housekeeping shifts with a focus on ${focus}.`
+  ];
+  return variants[seed % variants.length];
+}
+
+// Index used for rotation; Pithampur is not a district, so it borrows Dhar's position
+function districtIndex(slug: string): number {
+  const lookup = slug === 'pithampur' ? 'dhar' : slug;
+  return Math.max(0, allMpDistrictsList.findIndex((d) => formatSlug(d) === lookup));
+}
+
 export function getDistrictData(slug: string): CityData | null {
   const cleanSlug = slug.toLowerCase();
+  const seed = districtIndex(cleanSlug);
 
-  if (primaryDistrictDirectory[cleanSlug]) {
-    return primaryDistrictDirectory[cleanSlug];
+  const primary = primaryDistrictDirectory[cleanSlug];
+  if (primary) {
+    return { ...primary, localOperationalSummary: buildLocalSummary(primary, seed) };
   }
 
   // Find district match in all 55 districts
@@ -323,9 +476,10 @@ export function getDistrictData(slug: string): CityData | null {
 
   const profile = districtProfiles[cleanSlug];
   const name = profile?.name ?? matchedDistrict;
-  const indore = primaryDistrictDirectory.indore;
+  const sectors: string[] = profile?.sectors ?? ['Commercial Complexes & Banks', 'Industrial Units & Warehouses', 'Hospitals & Educational Campuses', 'Residential Societies'];
+  const kinds = sectorKinds(sectors);
 
-  return {
+  const base: BaseCityData = {
     name,
     tagline: profile?.highlight ?? 'PSARA Security & Facility Services',
     division: profile?.division ?? 'Madhya Pradesh',
@@ -334,17 +488,104 @@ export function getDistrictData(slug: string): CityData | null {
     description: `${profile?.intro ?? `${name} is a district of Madhya Pradesh.`} Vidhya Security Force supplies PSARA-licensed security guards, armed sentries, bouncers and mechanized housekeeping staff for sites in ${name}, coordinated through our Indore control room.`,
     responseUnit: 'Coordinated from Indore Control Room',
     turnaroundTime: 'Deployment Roster in 24-48 Hours',
-    districts: profile?.areas ?? [`${name} City`, `${name} Industrial Area`],
-    sectors: profile?.sectors ?? ['Commercial Complexes & Banks', 'Industrial Units & Warehouses', 'Hospitals & Educational Campuses', 'Residential Societies'],
-    capabilities: [
-      'Main Gate Access Control & Visitor Badging',
-      '24/7 Foot Patrols & Night Perimeter Checks',
-      'Mechanized Commercial Sweeping & Washroom Sanitization',
-      'Material Dispatch Challan Verification'
-    ],
-    hardwareDeployed: ['Handheld Metal Detectors (HHMD)', 'Walkie-Talkie Radios', 'Microfiber Wet/Dry Mops', 'Heavy Duty Search Torches'],
-    complianceSpecs: indore.complianceSpecs
+    districts: profile?.areas ?? [`${name} town and surrounding tehsils`],
+    sectors,
+    capabilities: blend(kinds, 'capabilities', defaultCapabilities, seed),
+    hardwareDeployed: blend(kinds, 'tools', defaultTools, seed),
+    complianceSpecs: primaryDistrictDirectory.indore.complianceSpecs
   };
+
+  return { ...base, localOperationalSummary: buildLocalSummary(base, seed) };
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic sibling links (safe for SSG: no randomness, no dates)
+// ---------------------------------------------------------------------------
+const SAME_DIVISION_LINKS = 6;
+const TOTAL_SIBLING_LINKS = 12;
+
+function divisionOf(slug: string): string | undefined {
+  return districtProfiles[slug]?.division ?? primaryDistrictDirectory[slug]?.division;
+}
+
+// The whole link graph is planned at once so inbound links can be balanced
+function buildSiblingGraph(): Map<string, string[]> {
+  const total = allMpDistrictsList.length;
+  const slugs = allMpDistrictsList.map((d) => formatSlug(d));
+  const inbound: number[] = new Array(total).fill(0);
+  const links: number[][] = slugs.map(() => []);
+  const add = (from: number, to: number) => {
+    links[from].push(to);
+    inbound[to] += 1;
+  };
+
+  // 1. Up to 6 from the same division, starting just after the current district
+  slugs.forEach((slug, from) => {
+    const division = divisionOf(slug);
+    if (!division) return;
+    for (let step = 1; step < total && links[from].length < SAME_DIVISION_LINKS; step++) {
+      const to = (from + step) % total;
+      if (divisionOf(slugs[to]) === division) add(from, to);
+    }
+  });
+
+  // 2. Fill to 12, one link per page per round, always choosing the least-linked district.
+  //    Ties go to the next one in rotation: (from + offset) % total
+  for (let round = 0; round < TOTAL_SIBLING_LINKS; round++) {
+    for (let from = 0; from < total; from++) {
+      if (links[from].length >= TOTAL_SIBLING_LINKS) continue;
+      let best = -1;
+      for (let offset = 1; offset < total; offset++) {
+        const to = (from + offset + round * 7) % total;
+        if (to === from || links[from].includes(to)) continue;
+        if (best === -1 || inbound[to] < inbound[best]) best = to;
+      }
+      if (best !== -1) add(from, best);
+    }
+  }
+
+  return new Map(slugs.map((slug, i) => [slug, links[i].map((to) => allMpDistrictsList[to])]));
+}
+
+const siblingGraph = buildSiblingGraph();
+
+function getSiblingDistricts(citySlug: string): string[] {
+  const slug = citySlug.toLowerCase();
+  return siblingGraph.get(formatSlug(allMpDistrictsList[districtIndex(slug)])) ?? [];
+}
+
+const coreServices = [
+  { slug: 'security-guard', title: 'Security Guard Services', blurb: 'Static guards for gates, lobbies and premises' },
+  { slug: 'armed-gunman', title: 'Armed Gunman', blurb: 'Armed protection for banks, cash and high-risk posts' },
+  { slug: 'bouncers', title: 'Bouncers', blurb: 'Event, venue and VIP crowd control' },
+  { slug: 'housekeeping', title: 'Housekeeping Services', blurb: 'Daily cleaning staff for facilities' },
+  { slug: 'factory-yard-perimeter-patrol', title: 'Factory Yard Perimeter Patrol', blurb: 'Boundary and yard rounds, day and night' },
+  { slug: 'industrial-gate-material-control', title: 'Industrial Gate & Material Control', blurb: 'Challan, vehicle and material movement checks' },
+  { slug: 'commercial-access-security', title: 'Commercial Access Security', blurb: 'Visitor screening for offices and complexes' },
+  { slug: 'corporate-office-housekeeping', title: 'Corporate Office Housekeeping', blurb: 'Workstation, pantry and washroom upkeep' },
+  { slug: 'industrial-shopfloor-corridor-care', title: 'Industrial Shopfloor & Corridor Care', blurb: 'Plant floor and passage cleaning' }
+];
+
+function getCityFaqs(data: CityData) {
+  const { name } = data;
+  return [
+    {
+      question: `How quickly can security guards be deployed in ${name}?`,
+      answer: `Our mobilization standard for ${name} is: ${data.turnaroundTime}. The final start date depends on the number of posts, shift pattern and whether armed personnel are required.`
+    },
+    {
+      question: `Which areas of ${name} do you cover?`,
+      answer: `Coverage includes ${data.districts[0]}. For any other site in or around ${name}, share the address and we will confirm availability before quoting.`
+    },
+    {
+      question: `Do you provide guards for ${data.sectors[0]} in ${name}?`,
+      answer: `Yes. ${data.sectors[0]} is one of the client environments we plan for in ${name}. Post orders are written after assessing entry points, shift timings and material or visitor movement.`
+    },
+    {
+      question: `Are the guards in ${name} PSARA compliant and police verified?`,
+      answer: `Vidhya Security Force is a PSARA licensed agency. Personnel posted in ${name} are police verified, with EPF and ESIC compliance and monthly challans provided with invoicing.`
+    }
+  ];
 }
 
 // 1. Static Generation for Programmatic SEO across all 55 MP Districts
@@ -367,7 +608,7 @@ export async function generateMetadata({ params }: { params: Promise<{ city: str
   }
 
   return {
-    title: `Best Security Guard Agency in ${data.name}, MP | PSARA Licensed VSF`,
+    title: `Security Guard Agency in ${data.name}, MP | PSARA Licensed VSF`,
     description: `Hire PSARA-licensed security guards, armed gunmen & housekeeping staff in ${data.name}, MP. We serve ${data.sectors[0].toLowerCase()}, ${data.sectors[1].toLowerCase()} and more. EPF/ESIC compliant. Call +91 98262 59292.`,
     keywords: [
       `security services in ${data.name.toLowerCase()}`,
@@ -398,22 +639,44 @@ export default async function CitySlugPage({ params }: { params: Promise<{ city:
     return notFound();
   }
 
+  const faqs = getCityFaqs(currentCity);
+  const siblingDistricts = getSiblingDistricts(city);
+  const isPrimaryHub = city.toLowerCase() in primaryDistrictDirectory;
+  const pageUrl = `https://vidhyasecurityforce.in/cities/${city}`;
+
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'SecurityService',
-    'name': `Vidhya Security Force & Housekeeping Services - ${currentCity.name}`,
-    'description': currentCity.description,
-    'url': `https://vidhyasecurityforce.in/cities/${city}`,
-    'telephone': '+919826259292',
-    'priceRange': '₹₹',
-    'areaServed': {
-      '@type': 'City',
-      'name': currentCity.name,
-      'containedInPlace': {
-        '@type': 'State',
-        'name': 'Madhya Pradesh'
+    '@graph': [
+      {
+        '@type': 'SecurityService',
+        '@id': `${pageUrl}#service`,
+        'name': `Vidhya Security Force & Housekeeping Services - ${currentCity.name}`,
+        'description': currentCity.description,
+        'url': pageUrl,
+        'telephone': '+919826259292',
+        'priceRange': '₹₹',
+        'areaServed': {
+          '@type': 'City',
+          'name': currentCity.name,
+          'containedInPlace': {
+            '@type': 'State',
+            'name': 'Madhya Pradesh'
+          }
+        }
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${pageUrl}#faq`,
+        'mainEntity': faqs.map((faq) => ({
+          '@type': 'Question',
+          'name': faq.question,
+          'acceptedAnswer': {
+            '@type': 'Answer',
+            'text': faq.answer
+          }
+        }))
       }
-    }
+    ]
   };
 
   return (
@@ -421,7 +684,7 @@ export default async function CitySlugPage({ params }: { params: Promise<{ city:
       {/* Schema.org Injection for Google Rich Snippets */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
 
       <Navbar />
@@ -467,6 +730,10 @@ export default async function CitySlugPage({ params }: { params: Promise<{ city:
 
               <p className="font-sans text-base text-slate-600 leading-relaxed pt-1">
                 {currentCity.description}
+              </p>
+
+              <p className="font-sans text-sm text-slate-600 leading-relaxed">
+                {currentCity.localOperationalSummary}
               </p>
             </div>
 
@@ -527,7 +794,9 @@ export default async function CitySlugPage({ params }: { params: Promise<{ city:
               </div>
 
               <p className="font-sans text-xs text-slate-600 leading-relaxed">
-                Active guarding squad posts and mechanized cleaning teams stationed across major industrial parks and commercial hubs:
+                {isPrimaryHub
+                  ? 'Active guarding squad posts and mechanized cleaning teams stationed across major industrial parks and commercial hubs:'
+                  : `Localities we survey and deploy to on request in ${currentCity.name}:`}
               </p>
 
               <ul className="space-y-2.5 pt-2 border-t border-slate-100">
@@ -605,7 +874,7 @@ export default async function CitySlugPage({ params }: { params: Promise<{ city:
             <div className="md:col-span-5 rounded-2xl border border-slate-200 bg-[#0F172A] p-6 sm:p-8 text-white shadow-panel flex flex-col justify-between space-y-4">
               <div>
                 <span className="font-heading text-xs font-bold uppercase tracking-widest text-amber-400 block mb-1">
-                  Zero Client Liability
+                  Monthly Compliance Proofs
                 </span>
                 <h3 className="font-heading text-xl font-black uppercase tracking-tight text-white">
                   Statutory Directives &amp; KYC
@@ -633,31 +902,67 @@ export default async function CitySlugPage({ params }: { params: Promise<{ city:
             </div>
           </div>
 
+          {/* Core Service Links */}
+          <section className="space-y-4">
+            <h2 className="font-heading text-xl font-black uppercase tracking-tight text-[#0F172A]">
+              Specialized Services Available in {currentCity.name}
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {coreServices.map((service) => (
+                <Link
+                  key={service.slug}
+                  href={`/services/${service.slug}`}
+                  className="p-4 rounded-xl bg-white border border-slate-200 hover:border-red-700/50 hover:shadow-xs transition-all group flex items-start justify-between gap-3"
+                >
+                  <span>
+                    <span className="block font-heading text-sm font-bold uppercase text-[#0F172A] group-hover:text-red-700 transition-colors">
+                      {service.title}
+                    </span>
+                    <span className="block font-sans text-xs text-slate-500 mt-1">{service.blurb}</span>
+                  </span>
+                  <ArrowRight className="h-4 w-4 text-red-700 shrink-0" />
+                </Link>
+              ))}
+            </div>
+          </section>
+
           {/* Sibling Cities Quick Navigation */}
           <nav aria-label="Other Cities" className="space-y-4">
             <h2 className="font-heading text-xs font-bold uppercase tracking-widest text-slate-500">
               Explore Other Major MP Deployment Hubs
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              {allMpDistrictsList
-                .filter((d) => formatSlug(d) !== city.toLowerCase())
-                .slice(0, 12)
-                .map((d) => (
-                  <Link
-                    key={d}
-                    href={`/cities/${formatSlug(d)}`}
-                    className="p-3.5 rounded-xl bg-white border border-slate-200 hover:border-red-700/50 hover:shadow-xs transition-all text-center group"
-                  >
-                    <div className="font-heading text-xs font-bold uppercase text-[#0F172A] group-hover:text-red-700 transition-colors">
-                      {d}
-                    </div>
-                    <div className="font-sans text-[10px] text-slate-400 mt-0.5 truncate">
-                      Madhya Pradesh
-                    </div>
-                  </Link>
-                ))}
+              {[...siblingDistricts, ...(['indore', 'dhar'].includes(city.toLowerCase()) ? ['Pithampur'] : [])].map((d) => (
+                <Link
+                  key={d}
+                  href={`/cities/${formatSlug(d)}`}
+                  className="p-3.5 rounded-xl bg-white border border-slate-200 hover:border-red-700/50 hover:shadow-xs transition-all text-center group"
+                >
+                  <div className="font-heading text-xs font-bold uppercase text-[#0F172A] group-hover:text-red-700 transition-colors">
+                    {d}
+                  </div>
+                  <div className="font-sans text-[10px] text-slate-400 mt-0.5 truncate">
+                    {divisionOf(formatSlug(d)) ?? 'Madhya Pradesh'}
+                  </div>
+                </Link>
+              ))}
             </div>
           </nav>
+
+          {/* City FAQs */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-4">
+            <h2 className="font-heading text-xl font-black uppercase tracking-tight text-[#0F172A]">
+              Frequently Asked Questions: {currentCity.name}
+            </h2>
+            <div className="divide-y divide-slate-100 border-t border-slate-100">
+              {faqs.map((faq) => (
+                <div key={faq.question} className="py-4">
+                  <h3 className="font-heading text-sm font-bold text-[#0F172A]">{faq.question}</h3>
+                  <p className="mt-1.5 font-sans text-sm text-slate-600 leading-relaxed max-w-3xl">{faq.answer}</p>
+                </div>
+              ))}
+            </div>
+          </section>
 
           {/* Bottom Mobilization Strip */}
           <section className="rounded-2xl border border-slate-800 bg-[#0F172A] p-8 sm:p-12 text-white shadow-panel flex flex-col md:flex-row md:items-center justify-between gap-8">

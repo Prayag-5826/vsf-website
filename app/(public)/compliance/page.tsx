@@ -20,7 +20,7 @@ import Footer from '@/components/public/footer';
 
 export const metadata: Metadata = {
   title: 'PSARA Statutory Compliance & Legal Governance | Vidhya Security Force',
-  description: 'Explore the 7 mandatory PSARA 2005 & MP PSARA Rules 2012 compliance pillars maintained by Vidhya Security Force, ensuring 100% legal immunity and audited security deployments for principal employers.',
+  description: 'Explore the 7 mandatory PSARA 2005 & MP PSARA Rules 2012 compliance pillars maintained by Vidhya Security Force, with documented security deployments for principal employers.',
   keywords: [
     'PSARA compliance madhya pradesh',
     'private security agencies regulation act 2005',
@@ -120,7 +120,7 @@ const compliancePillars: CompliancePillar[] = [
     number: '07',
     title: 'Core Labour & Welfare Compliance',
     legalProvision: 'Section 13(1) of PSARA 2005 | State Labour Codes & Social Security Acts',
-    definition: 'Strict execution of statutory labor, tax, and social security mandates protecting principal employers from vicarious liability.',
+    definition: 'Strict execution of statutory labor, tax, and social security mandates helping principal employers verify that statutory dues are paid.',
     icon: HeartHandshake,
     agencyActions: [
       'EPFO & ESIC Remittance: 100% direct monthly deposit of provident fund and ESIC health cover with certified Electronic Challan cum Return (ECR) receipts enclosed with billing.',
@@ -190,7 +190,7 @@ export default function PsaraCompliancePage() {
                 PSARA Compliance &amp; Legal Governance
               </h1>
               <p className="font-sans text-base sm:text-lg text-slate-600 leading-relaxed">
-                Vidhya Security Force operates under strict statutory governance dictated by the Private Security Agencies (Regulation) Act, 2005 and the Madhya Pradesh Private Security Agencies Rules, 2012, protecting principal employers from legal liabilities and labor disputes.
+                Vidhya Security Force operates under strict statutory governance dictated by the Private Security Agencies (Regulation) Act, 2005 and the Madhya Pradesh Private Security Agencies Rules, 2012, with records that principal employers can check.
               </p>
             </div>
 
@@ -286,14 +286,14 @@ export default function PsaraCompliancePage() {
             })}
           </div>
 
-          {/* Zero Client Liability Protocol Box */}
+          {/* Principal Employer Assurance Box */}
           <section className="mt-12 rounded-2xl border border-slate-800 bg-[#0F172A] p-8 sm:p-12 text-white shadow-panel flex flex-col md:flex-row md:items-center justify-between gap-8">
             <div className="max-w-2xl space-y-3">
               <span className="font-heading text-xs font-bold uppercase tracking-widest text-amber-400">
-                100% Legal &amp; Audit Immunity
+                Audit-Ready Documentation
               </span>
               <h3 className="font-heading text-2xl sm:text-3xl font-black uppercase tracking-tight text-white leading-snug">
-                Protect Your Organization from Labor Liabilities
+                Reduce Your Labour Compliance Risk
               </h3>
               <p className="font-sans text-sm text-slate-300 leading-relaxed">
                 Hiring an unlicenced agency exposes principal employers to heavy statutory fines and joint liability. Partner with Vidhya Security Force for verified PSARA compliance and monthly audit dockets.

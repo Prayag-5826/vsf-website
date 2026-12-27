@@ -132,7 +132,7 @@ const certificationRecords: CertificateDoc[] = [
     keyHighlights: [
       'Complete cashless medical and emergency health coverage for staff',
       'Full coverage across regional ESIC dispensaries and network hospitals',
-      'Eliminates statutory vicarious liability for client enterprises'
+      'Contribution proofs shared with client invoices'
     ]
   },
   {
@@ -499,7 +499,7 @@ export default function CertificationsPage() {
                 Labor Law &amp; Statutory Compliance Protocol
               </h2>
               <p className="font-sans text-sm text-slate-600 mt-2 leading-relaxed">
-                As a client contracting security and facility personnel in Madhya Pradesh, your organization remains 100% shielded from statutory labor liabilities. Vidhya Security Force submits verified compliance documentation with every monthly billing cycle:
+                As a client contracting security and facility personnel in Madhya Pradesh, your organization needs proof that statutory dues are paid. Vidhya Security Force submits verified compliance documentation with every monthly billing cycle:
               </p>
             </div>
 

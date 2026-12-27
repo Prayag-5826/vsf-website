@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import Image from 'next/image';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import {
   ArrowLeft,
@@ -45,7 +45,7 @@ const serviceDirectory: Record<string, ServiceDetail> = {
   // ===================== PRIMARY SEO MONEY PAGES =====================
   'security-guard': {
     title: 'Security Guard Services in Indore & MP',
-    metaTitle: 'Best Security Guard Services in Indore & MP | Vidhya Security Force',
+    metaTitle: 'Security Guard Services in Indore & MP | Vidhya Security Force',
     metaDesc: 'Hire trained, PSARA-licensed security guards in Indore & Madhya Pradesh. 100% EPF/ESIC compliance, verified static sentries, gate control & 24/7 patrol.',
     category: 'Security Force',
     badge: 'Govt. PSARA Licensed &bull; Category A Guarding',
@@ -82,7 +82,7 @@ const serviceDirectory: Record<string, ServiceDetail> = {
     ],
     industries: ['Manufacturing & Industrial SEZs', 'IT Tech Parks & Corporate Towers', 'Gated Townships & High-Rises', 'Logistics Hubs & Warehouses'],
     keyCards: [
-      { title: 'Zero Client Liability', desc: '100% direct statutory EPF and ESIC disbursement eliminates all third-party legal risks for your company.' },
+      { title: 'Compliance Proofs', desc: 'We pay EPF and ESIC directly and share the challans, so your company can verify every contribution.' },
       { title: 'Surprise Midnight Audits', desc: 'Supervisory Quick Reaction Team (QRT) field vans conduct random 2 AM – 5 AM alertness audits.' },
       { title: 'Immediate Mobilization', desc: 'Pre-screened reserve guard squads stationed locally to ensure rapid site deployment within 24 hours.' }
     ]
@@ -173,7 +173,7 @@ const serviceDirectory: Record<string, ServiceDetail> = {
     industries: ['Private & PSU Bank Branches', 'Jewelry Stores & Bullion Vaults', 'Cash Logistics Depots', 'High-Risk Industrial Stockyards'],
     keyCards: [
       { title: 'Vetted Ex-Servicemen', desc: 'Disciplined veterans with proven military or paramilitary weapons handling and combat crisis response.' },
-      { title: 'Legal Firearm Compliance', desc: 'Every deployed firearm holds up-to-date regional endorsements, preventing client legal liability.' },
+      { title: 'Legal Firearm Compliance', desc: 'Every deployed firearm must hold a valid licence with up-to-date area endorsements.' },
       { title: 'Active Standoff Deterrence', desc: 'Imposing armed presence that discourages criminal surveillance and robbery attempts.' }
     ]
   },
@@ -311,51 +311,6 @@ const serviceDirectory: Record<string, ServiceDetail> = {
       { title: 'Challan Reconciliation', desc: 'No material leaves or enters without matching verified client dispatch and purchase vouchers.' },
       { title: 'Cargo Seal Inspection', desc: 'Tamper-evident seal logging stops pilferage and unauthorized loading across logistics routes.' },
       { title: 'Workforce Frisking', desc: 'Standard operating metal detection checks eliminate tool and machinery component theft.' }
-    ]
-  },
-
-  'vip-bouncers-event-marshals': {
-    title: 'VIP Protection & Event Bouncers',
-    metaTitle: 'VIP Protection & Event Security Bouncers Indore | VSF',
-    metaDesc: 'Elite event security marshals and VIP bouncers for private gatherings, exhibitions, and corporate conclaves in Madhya Pradesh.',
-    category: 'Security Force',
-    badge: 'Executive Protection &bull; Crowd Marshals',
-    code: 'VSF-SEC-03',
-    image: '/assets/img/operations/executive-bouncer-marshal.webp',
-    imageAlt: 'VIP Bouncer in Tactical Uniform',
-    imagePosition: 'object-cover object-top',
-    heroDesc: 'High-stature, trained security marshals and bodyguards for corporate conclaves, celebrity transits, stage barriers, and high-footfall public events.',
-    stats: [
-      { label: 'Height Standard', value: '6ft+ Trained' },
-      { label: 'De-escalation', value: 'SOP Certified' },
-      { label: 'Response Protocol', value: 'Instant' },
-      { label: 'Comms Network', value: 'Encrypted' },
-    ],
-    duties: [
-      'Access filtration, green room protection, and stage perimeter security',
-      'Crowd movement surge damping and bottleneck clearance at large venues',
-      'Executive escort convoy management with discreet close-protection transit',
-      'Swift, non-violent physical de-escalation of aggressive altercations and unauthorized entries',
-      'Direct liaison with local law enforcement, police stations, and venue administration'
-    ],
-    equipment: [
-      'Tactical Black Executive Uniform / Suits',
-      'Acoustic Discreet Comms Earpieces',
-      'Retractable Crowd Control Belts & Stanchions',
-      'First Aid & Emergency Trauma Evacuation Kits',
-      'High-Output Tactical Megaphones'
-    ],
-    compliance: [
-      'Police Station Event NOC & Legal Coordination',
-      'PSARA Certified Security Marshals',
-      'Medical First-Aid & Emergency Response Certified',
-      'Zero-Tolerance Drug & Alcohol Screened'
-    ],
-    industries: ['Corporate AGMs & Conclaves', 'Exhibitions & Trade Fairs', 'Celebrity & Executive Transit', 'Public Concerts & Sports Events'],
-    keyCards: [
-      { title: 'Crowd Surge Dampening', desc: 'Engineered barrier placements that keep entrances moving without dangerous blockages.' },
-      { title: 'Discreet Executive Shadow', desc: 'Close protection that preserves client privacy while neutralizing proximity threats.' },
-      { title: 'Swift Threat Isolation', desc: 'Calm and decisive non-violent containment of unruly individuals without event disruptions.' }
     ]
   },
 
@@ -543,6 +498,11 @@ export default async function ServiceSlugPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  // Old duplicate URL now points to the main bouncers page
+  if (slug === 'vip-bouncers-event-marshals') {
+    permanentRedirect('/services/bouncers');
+  }
+
   const service = serviceDirectory[slug];
 
   if (!service) {
@@ -552,29 +512,27 @@ export default async function ServiceSlugPage({
   const allServiceKeys = Object.keys(serviceDirectory);
 
   // Structured Data (JSON-LD) for Rich Google Snippets
+  const pageUrl = `https://vidhyasecurityforce.in/services/${slug}`;
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'Service',
-    serviceType: service.title,
-    provider: {
-      '@type': 'LocalBusiness',
-      name: 'Vidhya Security Force & Housekeeping Services',
-      address: {
-        '@type': 'PostalAddress',
-        streetAddress: '012, A Block, Treasure Town, Bijalpur',
-        addressLocality: 'Indore',
-        addressRegion: 'Madhya Pradesh',
-        postalCode: '452012',
-        addressCountry: 'IN',
+    '@graph': [
+      {
+        '@type': 'Service',
+        serviceType: service.title,
+        url: pageUrl,
+        provider: { '@id': 'https://vidhyasecurityforce.in/#organization' },
+        areaServed: { '@type': 'State', name: 'Madhya Pradesh' },
+        description: service.heroDesc,
       },
-      telephone: '+919826259292',
-      url: 'https://vidhyasecurityforce.in',
-    },
-    areaServed: {
-      '@type': 'State',
-      name: 'Madhya Pradesh',
-    },
-    description: service.heroDesc,
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://vidhyasecurityforce.in' },
+          { '@type': 'ListItem', position: 2, name: 'Services', item: 'https://vidhyasecurityforce.in/services' },
+          { '@type': 'ListItem', position: 3, name: service.title, item: pageUrl },
+        ],
+      },
+    ],
   };
 
   return (
@@ -812,6 +770,24 @@ export default async function ServiceSlugPage({
               </div>
             </div>
           </section>
+
+          {/* City links */}
+          <nav aria-label="Service locations" className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-3">
+            <h2 className="font-heading text-lg font-bold uppercase tracking-tight text-[#0F172A]">
+              Available in These Cities
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {['Indore', 'Pithampur', 'Bhopal', 'Dewas'].map((cityName) => (
+                <Link
+                  key={cityName}
+                  href={`/cities/${cityName.toLowerCase()}`}
+                  className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5 font-sans text-xs font-semibold text-slate-700 hover:border-red-700/40 hover:text-red-700 transition-colors"
+                >
+                  {cityName}
+                </Link>
+              ))}
+            </div>
+          </nav>
 
           {/* Service Directory Switcher */}
           <nav aria-label="Other services" className="space-y-4">

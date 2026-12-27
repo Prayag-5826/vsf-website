@@ -10,10 +10,8 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://vidhyasecurityforce.in'),
-  title: {
-    default: 'Vidhya Security Force & Housekeeping Services | Top Agency in MP',
-    template: '%s | Vidhya Security Force',
-  },
+  // Plain string: child pages already include the brand, so no title template
+  title: 'Vidhya Security Force & Housekeeping Services',
   description:
     'Govt. PSARA-licensed security guard agency and mechanized housekeeping services across Indore, Pithampur, Bhopal, Dewas, and all 55 MP districts.',
   keywords: [
@@ -43,14 +41,10 @@ export const metadata: Metadata = {
     address: false,
     telephone: false,
   },
-  alternates: {
-    canonical: 'https://vidhyasecurityforce.in',
-  },
   openGraph: {
     title: 'Vidhya Security Force & Housekeeping Services | Madhya Pradesh',
     description:
       'Police-verified security guards, armed sentries, event bouncers & mechanized janitorial crews across all 55 MP districts.',
-    url: 'https://vidhyasecurityforce.in',
     siteName: 'Vidhya Security Force',
     locale: 'en_IN',
     type: 'website',
@@ -82,10 +76,104 @@ export const metadata: Metadata = {
   },
 };
 
+// Company schema, present on every page. Other pages refer to it by @id.
+const organizationSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'ProfessionalService',
+  '@id': 'https://vidhyasecurityforce.in/#organization',
+  name: 'Vidhya Security Force & Housekeeping Services',
+  legalName: 'Vidhya Security Force & Housekeeping Services',
+  url: 'https://vidhyasecurityforce.in',
+  logo: 'https://vidhyasecurityforce.in/assets/img/logo/logo.png',
+  image: 'https://vidhyasecurityforce.in/assets/img/og-cover.jpg',
+  telephone: '+919826259292',
+  sameAs: [
+    'https://www.facebook.com/people/Vidhya-Security-Force-And-Housekeeping-Services/100022317112649/',
+    'https://www.instagram.com/vidhyasecurityforce/',
+    'https://share.google/RfdmOCQNHIRNwqHob',
+  ],
+  email: 'contact@vidhyasecurityforce.in',
+  priceRange: '₹₹',
+  founder: {
+    '@type': 'Person',
+    name: 'Anil Dhariwal',
+    jobTitle: 'Managing Director',
+  },
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: '012, A-Block, EWS Apartment, Treasure Town, Bijalpur',
+    addressLocality: 'Indore',
+    addressRegion: 'Madhya Pradesh',
+    postalCode: '452012',
+    addressCountry: 'IN',
+  },
+  geo: {
+    '@type': 'GeoCoordinates',
+    latitude: 22.6718,
+    longitude: 75.834,
+  },
+  openingHoursSpecification: {
+    '@type': 'OpeningHoursSpecification',
+    dayOfWeek: [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ],
+    opens: '00:00',
+    closes: '23:59',
+  },
+  areaServed: {
+    '@type': 'AdministrativeArea',
+    name: 'Madhya Pradesh',
+  },
+  hasOfferCatalog: {
+    '@type': 'OfferCatalog',
+    name: 'Security & Housekeeping Services',
+    itemListElement: [
+      {
+        '@type': 'Offer',
+        itemOffered: {
+          '@type': 'Service',
+          name: 'Armed & Unarmed Static Security Guards',
+        },
+      },
+      {
+        '@type': 'Offer',
+        itemOffered: {
+          '@type': 'Service',
+          name: 'Industrial Gate & Material Control',
+        },
+      },
+      {
+        '@type': 'Offer',
+        itemOffered: {
+          '@type': 'Service',
+          name: 'Corporate & Factory Housekeeping',
+        },
+      },
+      {
+        '@type': 'Offer',
+        itemOffered: {
+          '@type': 'Service',
+          name: '24/7 Mobile Patrol Supervision',
+        },
+      },
+    ],
+  },
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full">
       <body className="h-full antialiased bg-white text-slate-900 font-sans selection:bg-red-700 selection:text-white">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
+        />
         <PwaSplash />
         {children}
       </body>

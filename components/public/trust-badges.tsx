@@ -12,8 +12,8 @@ const verifications = [
     icon: FileCheck2,
   },
   {
-    title: 'ISO Quality Standard',
-    detail: 'Standardized physical and fire safety security drills',
+    title: 'Trained Personnel',
+    detail: 'Physical, fire safety and security drills',
     icon: Award,
   },
   {

@@ -75,6 +75,7 @@ const cityOptions = [
   'Niwari',
   'Pandhurna',
   'Panna',
+  'Pithampur (Dhar)',
   'Raisen',
   'Rajgarh',
   'Ratlam',

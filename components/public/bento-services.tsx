@@ -15,7 +15,8 @@ export function BentoServices() {
       category: 'Armed & Unarmed Guarding',
       description:
         'Material in/out register control, weighbridge monitoring, worker frisking, perimeter patrolling, and gate-pass verification across industrial belts.',
-      link: '/services',
+      link: '/services/industrial-gate-material-control',
+      linkLabel: 'Factory Gate Security',
       icon: Factory,
       highlight: 'Pithampur & Indore Belts',
     },
@@ -24,7 +25,8 @@ export function BentoServices() {
       category: 'Deep Cleaning & Staffing',
       description:
         'Mechanized floor scrubbing, daily sanitization, pantry staff, waste management, and eco-friendly chemical maintenance for corporate parks and offices.',
-      link: '/services',
+      link: '/services/housekeeping',
+      linkLabel: 'Housekeeping Services',
       icon: Sparkles,
       highlight: 'Mechanized Equipment',
     },
@@ -33,7 +35,8 @@ export function BentoServices() {
       category: 'VIP & High-Risk Guarding',
       description:
         'Physically verified bouncers, crowd management for summits and exhibitions, VIP escorting, and corporate event security deployment.',
-      link: '/services',
+      link: '/services/bouncers',
+      linkLabel: 'Bouncer Services',
       icon: UserCheck,
       highlight: 'Trained & Height-Verified',
     },
@@ -42,7 +45,8 @@ export function BentoServices() {
       category: '24/7 Gated Security',
       description:
         'Visitor management systems, boom barrier operations, night vigil beats, and incident resolution for residential societies and retail centers.',
-      link: '/services',
+      link: '/services/commercial-access-security',
+      linkLabel: 'Commercial Access Security',
       icon: Building2,
       highlight: '24/7 CCTV & Beat Patrol',
     },
@@ -101,11 +105,11 @@ export function BentoServices() {
                     href={service.link}
                     className="inline-flex items-center gap-1.5 font-heading text-xs font-bold uppercase tracking-wider text-red-700 hover:text-red-800 transition-colors"
                   >
-                    <span>View Deployment Scope</span>
+                    <span>View {service.linkLabel}</span>
                     <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </Link>
                   <span className="text-[11px] font-sans font-medium text-emerald-600">
-                    Zero Client Liability
+                    EPF &amp; ESIC Proofs
                   </span>
                 </div>
               </div>

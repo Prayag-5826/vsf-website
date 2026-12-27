@@ -9,7 +9,7 @@ import { CtaBanner } from '@/components/public/cta-banner';
 import Footer from '@/components/public/footer';
 
 export const metadata: Metadata = {
-  title: 'Vidhya Security Force & Housekeeping Services | Top Agency in MP',
+  title: 'Security Guard Agency in Indore, MP | Vidhya Security Force',
   description:
     'Govt. PSARA Licensed security guards, armed bank gunmen, industrial factory gate sentries, and mechanized housekeeping across Indore, Bhopal, Pithampur & all 55 MP districts.',
   keywords: [
@@ -51,95 +51,6 @@ export const metadata: Metadata = {
 };
 
 export default function HomePage() {
-  const organizationSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'ProfessionalService',
-    '@id': 'https://vidhyasecurityforce.in/#organization',
-    name: 'Vidhya Security Force & Housekeeping Services',
-    legalName: 'Vidhya Security Force & Housekeeping Services',
-    url: 'https://vidhyasecurityforce.in',
-    logo: 'https://vidhyasecurityforce.in/assets/img/logo/logo.png',
-    image: 'https://vidhyasecurityforce.in/assets/img/og-cover.jpg',
-    telephone: '+919826259292',
-    sameAs: [
-      'https://www.facebook.com/people/Vidhya-Security-Force-And-Housekeeping-Services/100022317112649/',
-      'https://www.instagram.com/vidhyasecurityforce/',
-      'https://share.google/RfdmOCQNHIRNwqHob',
-    ],
-    email: 'contact@vidhyasecurityforce.in',
-    priceRange: '₹₹',
-    founder: {
-      '@type': 'Person',
-      name: 'Anil Dhariwal',
-      jobTitle: 'Managing Director',
-    },
-    address: {
-      '@type': 'PostalAddress',
-      streetAddress: '012, A-Block, EWS Apartment, Treasure Town, Bijalpur',
-      addressLocality: 'Indore',
-      addressRegion: 'Madhya Pradesh',
-      postalCode: '452012',
-      addressCountry: 'IN',
-    },
-    geo: {
-      '@type': 'GeoCoordinates',
-      latitude: '22.7196',
-      longitude: '75.8577',
-    },
-    openingHoursSpecification: {
-      '@type': 'OpeningHoursSpecification',
-      dayOfWeek: [
-        'Monday',
-        'Tuesday',
-        'Wednesday',
-        'Thursday',
-        'Friday',
-        'Saturday',
-        'Sunday',
-      ],
-      opens: '00:00',
-      closes: '23:59',
-    },
-    areaServed: {
-      '@type': 'AdministrativeArea',
-      name: 'Madhya Pradesh',
-    },
-    hasOfferCatalog: {
-      '@type': 'OfferCatalog',
-      name: 'Security & Housekeeping Services',
-      itemListElement: [
-        {
-          '@type': 'Offer',
-          itemOffered: {
-            '@type': 'Service',
-            name: 'Armed & Unarmed Static Security Guards',
-          },
-        },
-        {
-          '@type': 'Offer',
-          itemOffered: {
-            '@type': 'Service',
-            name: 'Industrial Gate & Material Control',
-          },
-        },
-        {
-          '@type': 'Offer',
-          itemOffered: {
-            '@type': 'Service',
-            name: 'Corporate & Factory Housekeeping',
-          },
-        },
-        {
-          '@type': 'Offer',
-          itemOffered: {
-            '@type': 'Service',
-            name: '24/7 Mobile Patrol Supervision',
-          },
-        },
-      ],
-    },
-  };
-
   const popularServices = [
     { label: 'Security Guard Services', href: '/services/security-guard' },
     { label: 'Armed Security Guards', href: '/services/armed-gunman' },
@@ -186,12 +97,6 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden flex flex-col bg-white">
-      {/* Schema.org Root Graph Injection */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
-      />
-
       <Navbar />
 
       <main className="flex-1 w-full">
