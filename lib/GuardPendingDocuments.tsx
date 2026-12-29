@@ -123,11 +123,11 @@ export default function GuardPendingDocuments({ guardId, role, hasPhoto, docs, o
     <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
       {/* Left: checklist + upload */}
       <div className="lg:col-span-2 space-y-4">
-        <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
+        <div className="p-4 bg-slate-50 border border-slate-300 rounded-2xl">
           <div className="flex items-center justify-between mb-2.5">
-            <span className="text-[11px] uppercase font-black text-slate-700">Required papers</span>
+            <span className="text-[12px] uppercase font-bold text-slate-700">Required papers</span>
             <span
-              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+              className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${
                 missing.length === 0
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-amber-50 text-amber-800 border-amber-200'
@@ -142,8 +142,8 @@ export default function GuardPendingDocuments({ guardId, role, hasPhoto, docs, o
               return (
                 <span
                   key={k}
-                  className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-1 rounded-lg border ${
-                    ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-500 border-slate-300'
+                  className={`inline-flex items-center gap-1 text-[11.5px] font-bold px-2 py-1 rounded-lg border ${
+                    ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-700 border-slate-300'
                   }`}
                 >
                   {ok ? <CheckCircle2 size={12} /> : <Circle size={12} />}
@@ -152,21 +152,21 @@ export default function GuardPendingDocuments({ guardId, role, hasPhoto, docs, o
               );
             })}
           </div>
-          <p className="mt-2.5 text-[10.5px] font-normal text-slate-500">
+          <p className="mt-2.5 text-[11.5px] font-normal text-slate-700">
             You can submit with papers missing and add them later from the employee&apos;s profile.
           </p>
         </div>
 
-        <div className="p-4 border border-slate-200 rounded-2xl space-y-3 bg-white">
-          <span className="text-[11px] uppercase font-black text-slate-700 block">Add a document</span>
+        <div className="p-4 border border-slate-300 rounded-2xl space-y-3 bg-white">
+          <span className="text-[12px] uppercase font-bold text-slate-700 block">Add a document</span>
           {error && (
-            <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2 text-[11px]">
+            <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2 text-[12px]">
               <AlertCircle size={14} className="shrink-0" />
               <span>{error}</span>
             </div>
           )}
           <div>
-            <label className="block text-[10px] uppercase text-slate-500 mb-1">Document type</label>
+            <label className="block text-[12px] font-semibold uppercase tracking-wide text-slate-800 mb-1.5">Document type</label>
             <select
               value={docType}
               onChange={(e) => setDocType(e.target.value)}
@@ -181,7 +181,7 @@ export default function GuardPendingDocuments({ guardId, role, hasPhoto, docs, o
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] uppercase text-slate-500 mb-1">Label (optional)</label>
+              <label className="block text-[12px] font-semibold uppercase tracking-wide text-slate-800 mb-1.5">Label (optional)</label>
               <input
                 type="text"
                 value={title}
@@ -190,17 +190,17 @@ export default function GuardPendingDocuments({ guardId, role, hasPhoto, docs, o
                   if (e.key === 'Enter') e.preventDefault();
                 }}
                 placeholder="e.g. Indore Police, 2026"
-                className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900"
+                className="w-full h-10 px-3 border border-slate-400 rounded-lg text-slate-900 text-[14px] placeholder:text-slate-700"
               />
             </div>
             {needsExpiry && (
               <div>
-                <label className="block text-[10px] uppercase text-slate-500 mb-1">Valid until</label>
+                <label className="block text-[12px] font-semibold uppercase tracking-wide text-slate-800 mb-1.5">Valid until</label>
                 <input
                   type="date"
                   value={expiry}
                   onChange={(e) => setExpiry(e.target.value)}
-                  className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900"
+                  className="w-full h-10 px-3 border border-slate-400 rounded-lg text-slate-900 text-[14px] placeholder:text-slate-700"
                 />
               </div>
             )}
@@ -211,44 +211,44 @@ export default function GuardPendingDocuments({ guardId, role, hasPhoto, docs, o
               type="file"
               accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="flex-1 min-w-0 text-[11px] file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-slate-900 file:text-white file:font-bold"
+              className="flex-1 min-w-0 text-[12px] file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-neutral-800 file:text-white file:font-bold"
             />
             <button
               type="button"
               onClick={handleAdd}
               disabled={uploading || !file}
-              className="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
             >
               {uploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
               <span>{uploading ? 'Uploading' : 'Add'}</span>
             </button>
           </div>
-          <p className="text-[10px] font-normal text-slate-400">PDF, photo, Word or Excel, up to 15 MB. Stored privately.</p>
+          <p className="text-[11px] font-normal text-slate-600">PDF, photo, Word or Excel, up to 15 MB. Stored privately.</p>
         </div>
       </div>
 
       {/* Right: list */}
       <div className="lg:col-span-3">
-        <div className="p-4 border border-slate-200 rounded-2xl bg-white min-h-[260px]">
-          <span className="text-[11px] uppercase font-black text-slate-700 block mb-3">
+        <div className="p-4 border border-slate-300 rounded-2xl bg-white min-h-[260px]">
+          <span className="text-[12px] uppercase font-bold text-slate-700 block mb-3">
             Uploaded documents ({docs.length})
           </span>
           {docs.length === 0 ? (
-            <div className="h-48 flex flex-col items-center justify-center text-center text-slate-400">
+            <div className="h-48 flex flex-col items-center justify-center text-center text-slate-600">
               <Upload size={26} className="mb-2" />
-              <span className="text-[12px] font-normal">No documents added yet.</span>
-              <span className="text-[11px] font-normal">Pick a type on the left and add the file.</span>
+              <span className="text-[13px] font-normal">No documents added yet.</span>
+              <span className="text-[12px] font-normal">Pick a type on the left and add the file.</span>
             </div>
           ) : (
             <div className="space-y-2">
               {docs.map((d) => (
-                <div key={d.key} className="flex items-center gap-3 p-3 border border-slate-200 rounded-xl">
+                <div key={d.key} className="flex items-center gap-3 p-3 border border-slate-300 rounded-xl">
                   <div className="flex-1 min-w-0">
-                    <span className="block text-[12.5px] font-bold text-slate-900 truncate">
+                    <span className="block text-[13px] font-bold text-slate-900 truncate">
                       {typeLabel(d.doc_type)}
                       {d.doc_title ? ` - ${d.doc_title}` : ''}
                     </span>
-                    <span className="block text-[10.5px] font-mono text-slate-400 truncate">
+                    <span className="block text-[11.5px] font-mono text-slate-600 truncate">
                       {d.file_name} &bull; {d.file_size}
                       {d.expiry_date ? ` • valid until ${d.expiry_date}` : ''}
                     </span>

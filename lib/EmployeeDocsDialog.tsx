@@ -183,37 +183,37 @@ export default function EmployeeDocsDialog({ guard, credentials, uploadedTypes, 
   const hindiDocs = lang === 'hi';
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Print employee documents">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3 sm:p-6 font-sans" role="dialog" aria-modal="true" aria-label="Print employee documents">
       <div className="w-full max-w-xl max-h-[92vh] flex flex-col bg-white rounded-2xl shadow-2xl overflow-hidden">
-        <div className="bg-slate-900 text-white px-5 py-4 flex items-start justify-between gap-3">
+        <div className="bg-white text-slate-900 px-5 py-4 flex items-start justify-between gap-3 border-t-4 border-t-red-700 border-b border-b-slate-300">
           <div className="min-w-0">
-            <h2 className="text-[16px] font-black tracking-wide">PRINT EMPLOYEE DOCUMENTS</h2>
-            <p className="text-[11px] font-mono text-sky-300 truncate">
+            <h2 className="font-sans text-[17px] font-bold tracking-wide">PRINT EMPLOYEE DOCUMENTS</h2>
+            <p className="text-[13px] text-slate-700 truncate">
               {guard.full_name} · {guard.id}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer">
+          <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {error && (
-            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[12px] flex items-center gap-2">
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[13px] flex items-center gap-2">
               <AlertCircle size={15} className="shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <div>
-            <label htmlFor="doc-lang" className="block text-[10px] uppercase text-slate-500 mb-1">
+            <label htmlFor="doc-lang" className="block text-[12px] font-semibold uppercase tracking-wide text-slate-800 mb-1.5">
               Language of the documents
             </label>
             <select
               id="doc-lang"
               value={lang}
               onChange={(e) => setLang(e.target.value as DocLang)}
-              className="w-full h-11 px-3 bg-white border border-slate-300 rounded-xl text-slate-900 font-bold text-[14px] cursor-pointer focus:border-red-700 focus:outline-none"
+              className="w-full h-12 px-3 bg-white border border-slate-400 rounded-lg text-slate-900 font-bold text-[15px] cursor-pointer focus:border-red-700 focus:ring-2 focus:ring-red-700/20 focus:outline-none"
             >
               {LANGS.map((l) => (
                 <option key={l.key} value={l.key}>
@@ -221,17 +221,17 @@ export default function EmployeeDocsDialog({ guard, credentials, uploadedTypes, 
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-[10.5px] font-normal text-slate-500">Your choice is remembered on this computer.</p>
+            <p className="mt-1 text-[11.5px] font-normal text-slate-700">Your choice is remembered on this computer.</p>
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] uppercase text-slate-500">Documents to print</span>
-              <span className="text-[11px] font-bold">
+              <span className="text-[12px] font-semibold uppercase tracking-wide text-slate-800">Documents to print</span>
+              <span className="text-[12px] font-bold">
                 <button type="button" onClick={() => setSelected(ALL_KEYS)} className="text-red-700 hover:underline cursor-pointer">
                   All
                 </button>
-                <span className="text-slate-300 mx-1.5">|</span>
+                <span className="text-slate-400 mx-1.5">|</span>
                 <button type="button" onClick={() => setSelected([])} className="text-red-700 hover:underline cursor-pointer">
                   None
                 </button>
@@ -242,7 +242,7 @@ export default function EmployeeDocsDialog({ guard, credentials, uploadedTypes, 
                 <label
                   key={d.key}
                   className={`flex items-start gap-3 p-3 border rounded-xl cursor-pointer transition ${
-                    selected.includes(d.key) ? 'border-red-300 bg-red-50/40' : 'border-slate-200 hover:bg-slate-50'
+                    selected.includes(d.key) ? 'border-red-300 bg-red-50/40' : 'border-slate-300 hover:bg-slate-50'
                   }`}
                 >
                   <input
@@ -252,12 +252,12 @@ export default function EmployeeDocsDialog({ guard, credentials, uploadedTypes, 
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-red-700 focus:ring-red-700"
                   />
                   <span className="min-w-0">
-                    <span className="flex items-center gap-1.5 text-[13px] font-bold text-slate-900">
-                      <FileText size={13} className="text-slate-400 shrink-0" />
+                    <span className="flex items-center gap-1.5 text-[14px] font-bold text-slate-900">
+                      <FileText size={13} className="text-slate-600 shrink-0" />
                       {hindiDocs ? d.hi : d.en}
-                      {lang === 'both' && <span className="font-normal text-slate-500"> / {d.hi}</span>}
+                      {lang === 'both' && <span className="font-normal text-slate-700"> / {d.hi}</span>}
                     </span>
-                    <span className="block text-[10.5px] font-normal text-slate-500">{d.note}</span>
+                    <span className="block text-[11.5px] font-normal text-slate-700">{d.note}</span>
                   </span>
                 </label>
               ))}
@@ -272,29 +272,29 @@ export default function EmployeeDocsDialog({ guard, credentials, uploadedTypes, 
                 onChange={(e) => setIncludeSlip(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700"
               />
-              <span className="text-[12px] font-bold text-emerald-900">
+              <span className="text-[13px] font-bold text-emerald-900">
                 Include the tear-off login slip (Login ID + PIN)
-                <span className="block text-[10.5px] font-normal text-emerald-800">
+                <span className="block text-[11.5px] font-normal text-emerald-800">
                   The PIN is only available now. Hand the slip to the employee and keep the rest in the file.
                 </span>
               </span>
             </label>
           )}
 
-          <p className="text-[10.5px] font-normal text-slate-500">
+          <p className="text-[11.5px] font-normal text-slate-700">
             Opens your browser&apos;s print preview on A4 paper. Choose &quot;Save as PDF&quot; there to keep a digital copy.
           </p>
         </div>
 
-        <div className="px-5 py-3 border-t border-slate-200 bg-white flex items-center justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[12px] font-bold uppercase hover:bg-slate-50 cursor-pointer">
+        <div className="px-5 py-3 border-t border-slate-300 bg-white flex items-center justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[13px] font-bold uppercase hover:bg-slate-50 cursor-pointer">
             Close
           </button>
           <button
             type="button"
             onClick={handlePrint}
             disabled={printing || selected.length === 0}
-            className="px-5 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-[12px] font-bold uppercase flex items-center gap-2 cursor-pointer"
+            className="px-5 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-[13px] font-bold uppercase flex items-center gap-2 cursor-pointer"
           >
             {printing ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} Print
           </button>

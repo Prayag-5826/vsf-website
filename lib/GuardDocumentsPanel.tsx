@@ -212,11 +212,11 @@ export default function GuardDocumentsPanel({ guardId, role, hasPhoto }: Props) 
   return (
     <div className="space-y-3">
       {/* Checklist */}
-      <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+      <div className="p-3 bg-slate-50 border border-slate-300 rounded-xl">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[10px] uppercase font-black text-slate-700">Required papers</span>
+          <span className="text-[11px] uppercase font-bold text-slate-700">Required papers</span>
           <span
-            className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+            className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${
               missing.length === 0
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 : 'bg-amber-50 text-amber-800 border-amber-200'
@@ -231,8 +231,8 @@ export default function GuardDocumentsPanel({ guardId, role, hasPhoto }: Props) 
             return (
               <span
                 key={k}
-                className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg border ${
-                  ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-500 border-slate-300'
+                className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-lg border ${
+                  ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-700 border-slate-300'
                 }`}
               >
                 {ok ? <CheckCircle2 size={11} /> : <Circle size={11} />}
@@ -244,17 +244,17 @@ export default function GuardDocumentsPanel({ guardId, role, hasPhoto }: Props) 
       </div>
 
       {error && (
-        <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2 text-[11px]">
+        <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2 text-[12px]">
           <AlertCircle size={14} className="shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Upload form (buttons are type="button" because this sits inside the guard form) */}
-      <div className="p-3 border border-slate-200 rounded-xl space-y-2.5">
+      <div className="p-3 border border-slate-300 rounded-xl space-y-2.5">
         <div className="grid grid-cols-2 gap-2.5">
           <div className="col-span-2 sm:col-span-1">
-            <label className="block text-[10px] uppercase text-slate-500 mb-1">Document type</label>
+            <label className="block text-[12px] font-semibold uppercase tracking-wide text-slate-800 mb-1.5">Document type</label>
             <select
               value={docType}
               onChange={(e) => setDocType(e.target.value)}
@@ -268,7 +268,7 @@ export default function GuardDocumentsPanel({ guardId, role, hasPhoto }: Props) 
             </select>
           </div>
           <div className="col-span-2 sm:col-span-1">
-            <label className="block text-[10px] uppercase text-slate-500 mb-1">Label (optional)</label>
+            <label className="block text-[12px] font-semibold uppercase tracking-wide text-slate-800 mb-1.5">Label (optional)</label>
             <input
               type="text"
               value={title}
@@ -277,17 +277,17 @@ export default function GuardDocumentsPanel({ guardId, role, hasPhoto }: Props) 
                 if (e.key === 'Enter') e.preventDefault();
               }}
               placeholder="e.g. Indore Police, 2026"
-              className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900"
+              className="w-full h-10 px-3 border border-slate-400 rounded-lg text-slate-900 text-[14px] placeholder:text-slate-700"
             />
           </div>
           {needsExpiry && (
             <div className="col-span-2 sm:col-span-1">
-              <label className="block text-[10px] uppercase text-slate-500 mb-1">Valid until (optional)</label>
+              <label className="block text-[12px] font-semibold uppercase tracking-wide text-slate-800 mb-1.5">Valid until (optional)</label>
               <input
                 type="date"
                 value={expiry}
                 onChange={(e) => setExpiry(e.target.value)}
-                className="w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900"
+                className="w-full h-10 px-3 border border-slate-400 rounded-lg text-slate-900 text-[14px] placeholder:text-slate-700"
               />
             </div>
           )}
@@ -299,50 +299,50 @@ export default function GuardDocumentsPanel({ guardId, role, hasPhoto }: Props) 
             type="file"
             accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="flex-1 min-w-0 text-[11px] file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-slate-900 file:text-white file:font-bold"
+            className="flex-1 min-w-0 text-[12px] file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-neutral-800 file:text-white file:font-bold"
           />
           <button
             type="button"
             onClick={handleUpload}
             disabled={uploading || !file}
-            className="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
           >
             {uploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
             <span>{uploading ? 'Uploading' : 'Add'}</span>
           </button>
         </div>
-        <p className="text-[10px] font-normal text-slate-400">PDF, photo, Word or Excel, up to 15 MB. Stored privately.</p>
+        <p className="text-[11px] font-normal text-slate-600">PDF, photo, Word or Excel, up to 15 MB. Stored privately.</p>
       </div>
 
       {/* Uploaded documents */}
       <div className="space-y-1.5">
         {loading ? (
-          <div className="flex items-center gap-2 text-slate-400 text-[11px]">
+          <div className="flex items-center gap-2 text-slate-600 text-[12px]">
             <Loader2 size={13} className="animate-spin" /> Loading documents
           </div>
         ) : docs.length === 0 ? (
-          <p className="text-[11px] font-normal text-slate-400">No documents uploaded yet.</p>
+          <p className="text-[12px] font-normal text-slate-600">No documents uploaded yet.</p>
         ) : (
           docs.map((d) => {
             const ex = expiryState(d.expiry_date);
             return (
-              <div key={d.id} className="flex items-center gap-2 p-2.5 border border-slate-200 rounded-xl bg-white">
+              <div key={d.id} className="flex items-center gap-2 p-2.5 border border-slate-300 rounded-xl bg-white">
                 <div className="flex-1 min-w-0">
-                  <span className="block text-[12px] font-bold text-slate-900 truncate">
+                  <span className="block text-[13px] font-bold text-slate-900 truncate">
                     {typeLabel(d.doc_type)}
                     {d.doc_title ? ` - ${d.doc_title}` : ''}
                   </span>
-                  <span className="block text-[10px] font-mono text-slate-400 truncate">
+                  <span className="block text-[11px] font-mono text-slate-600 truncate">
                     {d.file_name || 'file'} &bull; {d.file_size || ''} &bull; {d.uploaded_by || ''}
                   </span>
                   {d.expiry_date && (
                     <span
-                      className={`inline-block mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                      className={`inline-block mt-0.5 text-[11px] font-bold px-1.5 py-0.5 rounded border ${
                         ex === 'expired'
                           ? 'bg-red-50 text-red-700 border-red-200'
                           : ex === 'soon'
                           ? 'bg-amber-50 text-amber-800 border-amber-200'
-                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                          : 'bg-slate-50 text-slate-600 border-slate-300'
                       }`}
                     >
                       {ex === 'expired' ? 'Expired ' : ex === 'soon' ? 'Expires soon ' : 'Valid until '}

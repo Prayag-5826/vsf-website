@@ -94,9 +94,9 @@ interface Props {
   onSaved: () => void;
 }
 
-const INPUT = 'w-full h-10 px-3 border border-slate-300 rounded-xl text-slate-900 text-[13px] bg-white focus:border-red-700 focus:outline-none';
-const CARD = 'p-4 border border-slate-200 rounded-2xl bg-white space-y-3.5';
-const CARD_TITLE = 'text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 pb-1.5';
+const INPUT = 'w-full h-11 px-3 border border-slate-400 rounded-lg text-slate-900 text-[14px] font-medium bg-white placeholder:text-slate-700 placeholder:font-normal focus:border-red-700 focus:ring-2 focus:ring-red-700/20 focus:outline-none';
+const CARD = 'p-5 border border-slate-300 rounded-xl bg-white shadow-sm space-y-4';
+const CARD_TITLE = 'font-sans text-[13px] font-bold text-slate-900 uppercase tracking-wide border-b border-slate-300 pb-2 border-l-4 border-l-red-700 pl-2.5';
 
 function Field({
   label,
@@ -113,10 +113,10 @@ function Field({
 }) {
   return (
     <div className={className}>
-      <label className="block text-[10px] uppercase text-slate-500 mb-1">{label}</label>
+      <label className="block text-[12px] font-semibold uppercase tracking-wide text-slate-800 mb-1.5">{label}</label>
       {children}
       {error && (
-        <span data-field-error className="block mt-1 text-[10px] font-semibold text-red-600">
+        <span data-field-error className="block mt-1.5 text-[12.5px] font-semibold text-red-700">
           {error}
         </span>
       )}
@@ -663,14 +663,14 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
   const ifscMessage = (() => {
     if (fieldErrors.ifsc_code) return null;
     const code = form.ifsc_code || '';
-    if (code.length === 11 && !IFSC_RE.test(code)) return <span className="block mt-1 text-[10px] font-semibold text-red-600">Invalid IFSC Code</span>;
-    if (code.length > 0 && code.length < 11) return <span className="block mt-1 text-[10px] font-normal text-slate-400">{code.length} of 11 characters</span>;
-    if (ifscStatus === 'checking') return <span className="block mt-1 text-[10px] font-normal text-slate-400">Checking the IFSC code...</span>;
-    if (ifscStatus === 'ok') return <span className="block mt-1 text-[10px] font-semibold text-emerald-700">IFSC verified. Bank, branch and city are filled in.</span>;
-    if (ifscStatus === 'notfound') return <span className="block mt-1 text-[10px] font-semibold text-red-600">Invalid IFSC Code</span>;
+    if (code.length === 11 && !IFSC_RE.test(code)) return <span className="block mt-1 text-[11px] font-semibold text-red-600">Invalid IFSC Code</span>;
+    if (code.length > 0 && code.length < 11) return <span className="block mt-1 text-[11px] font-normal text-slate-600">{code.length} of 11 characters</span>;
+    if (ifscStatus === 'checking') return <span className="block mt-1 text-[11px] font-normal text-slate-600">Checking the IFSC code...</span>;
+    if (ifscStatus === 'ok') return <span className="block mt-1 text-[11px] font-semibold text-emerald-700">IFSC verified. Bank, branch and city are filled in.</span>;
+    if (ifscStatus === 'notfound') return <span className="block mt-1 text-[11px] font-semibold text-red-600">Invalid IFSC Code</span>;
     if (ifscStatus === 'error') {
       return (
-        <span className="block mt-1 text-[10px] font-normal text-amber-700">
+        <span className="block mt-1 text-[11px] font-normal text-amber-700">
           Could not check the IFSC code (network problem). Type the bank and branch by hand, or{' '}
           <button type="button" onClick={() => setIfscRetry((n) => n + 1)} className="underline font-bold cursor-pointer">
             try again
@@ -689,9 +689,9 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
         <h3 className={CARD_TITLE}>1. Identity</h3>
 
         <div className="flex items-center gap-4">
-          <div className="w-24 h-24 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0 text-slate-300">
+          <div className="w-24 h-24 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0 text-slate-400">
             {uploadingPhoto ? (
-              <Loader2 size={22} className="animate-spin text-slate-400" />
+              <Loader2 size={22} className="animate-spin text-slate-600" />
             ) : (
               <PrivateImage
                 src={form.photo_url}
@@ -702,13 +702,13 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
             )}
           </div>
           <div className="min-w-0">
-            <span className="block text-[12px] font-bold text-slate-900">Passport photo</span>
-            <span className="block text-[10.5px] font-normal text-slate-500 mb-2">JPG, PNG or WebP, up to 5 MB.</span>
+            <span className="block text-[13px] font-bold text-slate-900">Passport photo</span>
+            <span className="block text-[11.5px] font-normal text-slate-700 mb-2">JPG, PNG or WebP, up to 5 MB.</span>
             <button
               type="button"
               onClick={() => photoInputRef.current?.click()}
               disabled={uploadingPhoto}
-              className="px-3 py-2 rounded-xl bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="px-3 py-2 rounded-xl bg-neutral-800 text-white text-[12px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <Camera size={13} /> {form.photo_url ? 'Change photo' : 'Capture / Upload'}
             </button>
@@ -716,14 +716,14 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
           </div>
         </div>
 
-        <Field label="Employee UID *" error={fieldErrors.id} hint={!isNew ? <span className="block mt-1 text-[9.5px] font-normal text-slate-400">The UID is fixed after saving.</span> : null}>
+        <Field label="Employee UID *" error={fieldErrors.id} hint={!isNew ? <span className="block mt-1 text-[11px] font-normal text-slate-600">The UID is fixed after saving.</span> : null}>
           <input
             type="text"
             value={form.id}
             readOnly={!isNew}
             onChange={(e) => setField('id', e.target.value.toUpperCase().replace(/\s/g, ''))}
             style={errStyle('id')}
-            className={`${INPUT} bg-slate-50 font-mono font-bold ${!isNew ? 'cursor-not-allowed text-slate-500' : ''}`}
+            className={`${INPUT} bg-slate-50 font-mono font-bold ${!isNew ? 'cursor-not-allowed text-slate-700' : ''}`}
           />
         </Field>
 
@@ -776,7 +776,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
         <Field
           label={isNew ? 'Date of Birth *' : 'Date of Birth'}
           error={fieldErrors.date_of_birth}
-          hint={ageText ? <span className="block mt-1 text-[10px] font-normal text-slate-400">Age: {ageText}</span> : null}
+          hint={ageText ? <span className="block mt-1 text-[11px] font-normal text-slate-600">Age: {ageText}</span> : null}
         >
           <input
             type="date"
@@ -799,7 +799,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
           error={fieldErrors.mobile}
           hint={
             duplicateMobileOwner ? (
-              <span className="block mt-1 text-[10px] font-semibold text-amber-700">
+              <span className="block mt-1 text-[11px] font-semibold text-amber-700">
                 Already used by {duplicateMobileOwner.full_name} ({duplicateMobileOwner.id}).
               </span>
             ) : null
@@ -832,7 +832,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
             placeholder="Native village, tehsil, street address..."
             value={form.address || ''}
             onChange={(e) => setField('address', e.target.value)}
-            className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900 text-[13px] focus:border-red-700 focus:outline-none"
+            className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900 text-[14px] focus:border-red-700 focus:outline-none"
           />
         </Field>
 
@@ -857,8 +857,8 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
           </Field>
           {pinStatus !== 'idle' && (
             <span
-              className={`col-span-3 -mt-1 text-[10px] font-normal ${
-                pinStatus === 'ok' ? 'text-emerald-700' : pinStatus === 'checking' ? 'text-slate-400' : 'text-amber-700'
+              className={`col-span-3 -mt-1 text-[11px] font-normal ${
+                pinStatus === 'ok' ? 'text-emerald-700' : pinStatus === 'checking' ? 'text-slate-600' : 'text-amber-700'
               }`}
             >
               {pinStatus === 'checking'
@@ -883,11 +883,11 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
             error={fieldErrors.monthly_salary}
             hint={
               form.monthly_salary > 0 && form.monthly_salary < LIMITS.WAGE_FLOOR ? (
-                <span className="block mt-0.5 text-[10px] font-semibold text-amber-700">
+                <span className="block mt-0.5 text-[11px] font-semibold text-amber-700">
                   Below Rs {LIMITS.WAGE_FLOOR.toLocaleString('en-IN')}. Check for a missing zero.
                 </span>
               ) : (
-                <span className="block mt-0.5 text-[9.5px] font-mono text-slate-400">≈ ₹{Math.round((form.monthly_salary || 0) / 30)}/duty</span>
+                <span className="block mt-0.5 text-[11px] font-mono text-slate-600">≈ ₹{Math.round((form.monthly_salary || 0) / 30)}/duty</span>
               )
             }
           >
@@ -934,10 +934,10 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
         </div>
 
         {/* Bank toggle */}
-        <div className="flex items-center justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+        <div className="flex items-center justify-between gap-3 p-3 bg-slate-50 border border-slate-300 rounded-xl">
           <div className="min-w-0">
-            <span className="block text-[11px] font-bold text-slate-800">Does the employee have a bank account?</span>
-            <span className="block text-[10px] font-normal text-slate-500">
+            <span className="block text-[12px] font-bold text-slate-800">Does the employee have a bank account?</span>
+            <span className="block text-[11px] font-normal text-slate-700">
               {hasBank ? 'Yes: IFSC, account number, bank and branch are required.' : 'No: the bank fields stay closed.'}
             </span>
           </div>
@@ -946,7 +946,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
               type="button"
               aria-pressed={hasBank}
               onClick={() => handleBankToggle(true)}
-              className={`px-3.5 py-2 text-[11px] font-bold uppercase cursor-pointer ${hasBank ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+              className={`px-3.5 py-2 text-[12px] font-bold uppercase cursor-pointer ${hasBank ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
             >
               Yes
             </button>
@@ -954,7 +954,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
               type="button"
               aria-pressed={!hasBank}
               onClick={() => handleBankToggle(false)}
-              className={`px-3.5 py-2 text-[11px] font-bold uppercase cursor-pointer ${!hasBank ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+              className={`px-3.5 py-2 text-[12px] font-bold uppercase cursor-pointer ${!hasBank ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
             >
               No
             </button>
@@ -1038,8 +1038,8 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
 
   const reviewRow = (label: string, value: React.ReactNode) => (
     <div className="flex items-start justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0">
-      <span className="text-[10.5px] uppercase text-slate-500 shrink-0">{label}</span>
-      <span className="text-[12.5px] font-bold text-slate-900 text-right break-words min-w-0">{value || '—'}</span>
+      <span className="text-[11.5px] uppercase text-slate-700 shrink-0">{label}</span>
+      <span className="text-[13px] font-bold text-slate-900 text-right break-words min-w-0">{value || '—'}</span>
     </div>
   );
 
@@ -1047,13 +1047,13 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
     <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
       <section className={`${CARD} lg:col-span-3`}>
         <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-          <h3 className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider">Employee details</h3>
-          <button type="button" onClick={() => setStep(1)} className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer">
+          <h3 className="text-[11px] font-mono font-bold text-slate-600 uppercase tracking-wider">Employee details</h3>
+          <button type="button" onClick={() => setStep(1)} className="text-[12px] font-bold text-red-700 hover:underline cursor-pointer">
             Change
           </button>
         </div>
         <div className="flex items-start gap-4">
-          <div className="w-20 h-24 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center text-slate-300 shrink-0">
+          <div className="w-20 h-24 rounded-xl border border-slate-300 bg-slate-50 overflow-hidden flex items-center justify-center text-slate-400 shrink-0">
             <PrivateImage src={form.photo_url} alt="Employee photo" className="w-full h-full object-cover" fallback={<User size={26} />} />
           </div>
           <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-x-6">
@@ -1084,8 +1084,8 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
       <div className="lg:col-span-2 space-y-5">
         <section className={CARD}>
           <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-            <h3 className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider">Documents ({pending.length})</h3>
-            <button type="button" onClick={() => setStep(2)} className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer">
+            <h3 className="text-[11px] font-mono font-bold text-slate-600 uppercase tracking-wider">Documents ({pending.length})</h3>
+            <button type="button" onClick={() => setStep(2)} className="text-[12px] font-bold text-red-700 hover:underline cursor-pointer">
               Change
             </button>
           </div>
@@ -1095,8 +1095,8 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
               return (
                 <span
                   key={k}
-                  className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-1 rounded-lg border ${
-                    ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-500 border-slate-300'
+                  className={`inline-flex items-center gap-1 text-[11.5px] font-bold px-2 py-1 rounded-lg border ${
+                    ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-700 border-slate-300'
                   }`}
                 >
                   {ok ? <CheckCircle2 size={12} /> : <Circle size={12} />}
@@ -1106,7 +1106,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
             })}
           </div>
           {missingDocs.length > 0 && (
-            <p className="text-[11px] font-normal text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+            <p className="text-[12px] font-normal text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
               {missingDocs.length} required paper{missingDocs.length > 1 ? 's are' : ' is'} still missing. You can submit now and add{' '}
               {missingDocs.length > 1 ? 'them' : 'it'} later from the employee&apos;s profile.
             </p>
@@ -1122,17 +1122,17 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
               onChange={(e) => setCreateLogin(e.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-red-700 focus:ring-red-700"
             />
-            <span className="text-[12px] font-bold text-slate-800">
+            <span className="text-[13px] font-bold text-slate-800">
               Create the login automatically
-              <span className="block text-[10.5px] font-normal text-slate-500">
+              <span className="block text-[11.5px] font-normal text-slate-700">
                 Login ID = VSFHS + last 4 digits of the mobile + birth day and month. The mobile number also works to sign in. A random 8-digit PIN is made and shown once.
               </span>
             </span>
           </label>
           {createLogin && (
-            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-              <span className="block text-[9.5px] uppercase text-slate-500">Login ID will be</span>
-              <span className="block font-mono font-bold text-slate-900 text-[13px]">{loginPreview || '—'}</span>
+            <div className="p-2.5 bg-slate-50 border border-slate-300 rounded-xl">
+              <span className="block text-[11px] uppercase text-slate-700">Login ID will be</span>
+              <span className="block font-mono font-bold text-slate-900 text-[14px]">{loginPreview || '—'}</span>
             </div>
           )}
         </section>
@@ -1145,8 +1145,8 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
       <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl flex items-center gap-3 text-emerald-800">
         <CheckCircle2 size={26} className="shrink-0" />
         <div>
-          <span className="block text-[14px] font-black uppercase">Registration complete</span>
-          <span className="block text-[12px] font-normal">
+          <span className="block text-[14px] font-bold uppercase">Registration complete</span>
+          <span className="block text-[13px] font-normal">
             {r.guard.full_name} ({r.guard.id}) was added as {roleText(r.guard)}
             {r.docs.length > 0 ? ` with ${r.docs.length} document${r.docs.length > 1 ? 's' : ''}` : ''}.
           </span>
@@ -1154,37 +1154,37 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
       </div>
 
       {r.creds ? (
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-3">
+        <div className="p-4 bg-white border border-slate-300 rounded-2xl space-y-3">
           <div className="flex items-center gap-2 text-slate-800">
             <KeyRound size={16} />
-            <span className="text-[12px] font-black uppercase">Login created: shown only once</span>
+            <span className="text-[13px] font-bold uppercase">Login created: shown only once</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="block text-[9.5px] uppercase text-slate-500">Login ID</span>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-300">
+              <span className="block text-[11px] uppercase text-slate-700">Login ID</span>
               <span className="block font-mono font-bold text-slate-900 break-all">{r.creds.login_id}</span>
             </div>
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="block text-[9.5px] uppercase text-slate-500">Mobile (also works)</span>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-300">
+              <span className="block text-[11px] uppercase text-slate-700">Mobile (also works)</span>
               <span className="block font-mono font-bold text-slate-900">{r.creds.mobile}</span>
             </div>
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="block text-[9.5px] uppercase text-slate-500">8-digit PIN</span>
-              <span className="block font-mono font-black text-xl tracking-[0.25em] text-slate-900">{r.creds.pin}</span>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-300">
+              <span className="block text-[11px] uppercase text-slate-700">8-digit PIN</span>
+              <span className="block font-mono font-bold text-xl tracking-[0.25em] text-slate-900">{r.creds.pin}</span>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setPrintFor({ guard: r.guard, creds: r.creds, types: r.docs.map((d) => d.doc_type) })}
-              className="px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-[12px] font-bold uppercase flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-[13px] font-bold uppercase flex items-center gap-2 cursor-pointer"
             >
               <Printer size={14} /> Print documents (English / हिन्दी)
             </button>
             <button
               type="button"
               onClick={() => copyCreds(r.creds as Credentials)}
-              className="px-3 py-2.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2.5 rounded-xl bg-neutral-800 text-white text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
             >
               <Copy size={13} /> {copied ? 'Copied' : 'Copy details'}
             </button>
@@ -1192,24 +1192,24 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
               href={`https://wa.me/91${r.creds.mobile}?text=${encodeURIComponent(shareTextFor(r.creds))}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold uppercase flex items-center gap-1.5"
+              className="px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-bold uppercase flex items-center gap-1.5"
             >
               <MessageCircle size={13} /> Send on WhatsApp
             </a>
           </div>
-          <p className="text-[10.5px] font-normal text-slate-500">
+          <p className="text-[11.5px] font-normal text-slate-700">
             Choose the language and the documents in the next window. The registration form can include a tear-off login slip: keep the form in the file and hand the slip to the employee. The PIN cannot be shown again; use Reset PIN in the profile if it is lost.
           </p>
         </div>
       ) : (
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-3">
+        <div className="p-4 bg-white border border-slate-300 rounded-2xl space-y-3">
           {r.loginError ? (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-[12px] flex items-start gap-2">
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-[13px] flex items-start gap-2">
               <AlertCircle size={15} className="shrink-0 mt-0.5" />
               <span>The employee is saved, but the login could not be created: {r.loginError}</span>
             </div>
           ) : (
-            <p className="text-[12px] font-normal text-slate-600">No login was created. You can create one later from the employee&apos;s profile (Login &amp; Access).</p>
+            <p className="text-[13px] font-normal text-slate-600">No login was created. You can create one later from the employee&apos;s profile (Login &amp; Access).</p>
           )}
           <div className="flex flex-wrap gap-2">
             {r.loginError && (
@@ -1217,7 +1217,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
                 type="button"
                 onClick={retryLogin}
                 disabled={retryingLogin}
-                className="px-3 py-2.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="px-3 py-2.5 rounded-xl bg-neutral-800 text-white text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 {retryingLogin ? <Loader2 size={13} className="animate-spin" /> : <KeyRound size={13} />} Try creating the login again
               </button>
@@ -1225,7 +1225,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
             <button
               type="button"
               onClick={() => setPrintFor({ guard: r.guard, creds: null, types: r.docs.map((d) => d.doc_type) })}
-              className="px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-[12px] font-bold uppercase flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-[13px] font-bold uppercase flex items-center gap-2 cursor-pointer"
             >
               <Printer size={14} /> Print documents (English / हिन्दी)
             </button>
@@ -1234,17 +1234,17 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
       )}
 
       {formError && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[12px] flex items-center gap-2">
+        <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[13px] flex items-center gap-2">
           <AlertCircle size={15} className="shrink-0" />
           <span>{formError}</span>
         </div>
       )}
 
       <div className="flex justify-end gap-2 pt-1">
-        <button type="button" onClick={resetEverything} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[12px] font-bold uppercase hover:bg-slate-50 cursor-pointer">
+        <button type="button" onClick={resetEverything} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[13px] font-bold uppercase hover:bg-slate-50 cursor-pointer">
           Add another employee
         </button>
-        <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-[12px] font-bold uppercase cursor-pointer">
+        <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl bg-neutral-800 text-white text-[13px] font-bold uppercase cursor-pointer">
           Close
         </button>
       </div>
@@ -1254,14 +1254,14 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
   const title = result ? 'REGISTRATION COMPLETE' : isNew ? 'NEW EMPLOYEE REGISTRATION' : `EDIT EMPLOYEE · ${form.full_name || form.id}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="w-full max-w-6xl max-h-[94vh] flex flex-col bg-slate-50 rounded-2xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6 font-sans" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="w-full max-w-6xl max-h-[94vh] flex flex-col bg-slate-100 rounded-xl shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="bg-slate-900 text-white px-5 sm:px-6 pt-4 pb-3">
+        <div className="bg-white text-slate-900 px-5 sm:px-6 pt-4 pb-3 border-t-4 border-t-red-700 border-b border-b-slate-300">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="text-[17px] font-black tracking-wide truncate">{title}</h2>
-              <p className="text-[11px] font-mono text-sky-300">
+              <h2 className="font-sans text-[19px] font-bold tracking-wide text-slate-900 truncate">{title}</h2>
+              <p className="text-[13px] text-slate-700">
                 {result
                   ? 'The record is saved.'
                   : isNew
@@ -1271,11 +1271,11 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
             </div>
             <div className="flex items-center gap-3 shrink-0">
               {isNew && !result && (
-                <button type="button" onClick={handleResetDraft} className="text-[11px] font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer">
+                <button type="button" onClick={handleResetDraft} className="text-[13px] font-bold text-red-700 hover:text-red-800 hover:underline flex items-center gap-1 cursor-pointer">
                   <RotateCcw size={12} /> Reset draft
                 </button>
               )}
-              <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer">
+              <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer">
                 <X size={18} />
               </button>
             </div>
@@ -1294,26 +1294,26 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
                       type="button"
                       disabled={!clickable && !active}
                       onClick={() => clickable && setStep(n)}
-                      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11.5px] font-bold border transition ${
+                      className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-semibold border transition ${
                         active
-                          ? 'bg-white text-slate-900 border-white'
+                          ? 'bg-red-700 text-white border-red-700 shadow-sm'
                           : done
-                          ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/40 cursor-pointer'
+                          ? 'bg-emerald-50 text-emerald-900 border-emerald-400 cursor-pointer'
                           : clickable
-                          ? 'bg-transparent text-slate-200 border-white/25 hover:bg-white/10 cursor-pointer'
-                          : 'bg-transparent text-slate-400 border-white/15 cursor-default'
+                          ? 'bg-white text-slate-800 border-slate-400 hover:bg-slate-50 cursor-pointer'
+                          : 'bg-slate-50 text-slate-600 border-slate-300 cursor-default'
                       }`}
                     >
                       <span
-                        className={`w-5 h-5 rounded-full flex items-center justify-center text-[10.5px] ${
-                          active ? 'bg-red-700 text-white' : done ? 'bg-emerald-500 text-white' : 'bg-white/15 text-slate-200'
+                        className={`w-6 h-6 rounded-full flex items-center justify-center text-[12px] font-bold ${
+                          active ? 'bg-white text-red-700' : done ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-800'
                         }`}
                       >
                         {done ? <Check size={12} /> : n}
                       </span>
                       {label}
                     </button>
-                    {i < steps.length - 1 && <ChevronRight size={14} className="text-slate-500" />}
+                    {i < steps.length - 1 && <ChevronRight size={16} className="text-slate-700" />}
                   </li>
                 );
               })}
@@ -1324,7 +1324,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
         {/* Body */}
         <div ref={bodyRef} className="flex-1 overflow-y-auto p-4 sm:p-6">
           {formError && !result && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[12px] flex items-center gap-2">
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[13px] flex items-center gap-2">
               <AlertCircle size={15} className="shrink-0" />
               <span>{formError}</span>
             </div>
@@ -1353,11 +1353,11 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
 
         {/* Footer */}
         {!result && (
-          <div className="px-5 sm:px-6 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-3">
+          <div className="px-5 sm:px-6 py-3.5 border-t border-slate-300 bg-white flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               {isNew ? (
                 step > 1 && (
-                  <button type="button" onClick={goBack} disabled={submitting} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[12px] font-bold uppercase hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer disabled:opacity-60">
+                  <button type="button" onClick={goBack} disabled={submitting} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[13px] font-bold uppercase hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer disabled:opacity-60">
                     <ArrowLeft size={14} /> Back
                   </button>
                 )
@@ -1365,7 +1365,7 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
                 <button
                   type="button"
                   onClick={() => setPrintFor({ guard: cleanedFromForm(), creds: null })}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[12px] font-bold uppercase hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[13px] font-bold uppercase hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer size={14} /> Print documents
                 </button>
@@ -1374,13 +1374,13 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
 
             <div className="flex items-center gap-3">
               {stage && (
-                <span className="text-[11.5px] font-semibold text-slate-500 flex items-center gap-1.5">
+                <span className="text-[12.5px] font-semibold text-slate-700 flex items-center gap-1.5">
                   <Loader2 size={13} className="animate-spin" /> {stage}...
                 </span>
               )}
               {isNew ? (
                 step < 3 ? (
-                  <button type="button" onClick={goNext} className="px-5 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer">
+                  <button type="button" onClick={goNext} className="px-5 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-[13px] font-bold uppercase flex items-center gap-1.5 cursor-pointer">
                     Next <ArrowRight size={14} />
                   </button>
                 ) : (
@@ -1388,21 +1388,21 @@ export default function GuardWizard({ mode, guard, guards, unitOptions, onClose,
                     type="button"
                     onClick={submitNew}
                     disabled={submitting}
-                    className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[12px] font-bold uppercase flex items-center gap-2 cursor-pointer"
+                    className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[13px] font-bold uppercase flex items-center gap-2 cursor-pointer"
                   >
                     {submitting ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Submit registration
                   </button>
                 )
               ) : (
                 <>
-                  <button type="button" onClick={onClose} disabled={submitting} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[12px] font-bold uppercase hover:bg-slate-50 cursor-pointer">
+                  <button type="button" onClick={onClose} disabled={submitting} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-[13px] font-bold uppercase hover:bg-slate-50 cursor-pointer">
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={saveEdit}
                     disabled={submitting}
-                    className="px-6 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-[12px] font-bold uppercase flex items-center gap-2 cursor-pointer"
+                    className="px-6 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-[13px] font-bold uppercase flex items-center gap-2 cursor-pointer"
                   >
                     {submitting ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save changes
                   </button>

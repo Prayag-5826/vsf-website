@@ -150,7 +150,7 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
   return (
     <div className="space-y-3">
       {error && (
-        <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2 text-[11px]">
+        <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2 text-[12px]">
           <AlertCircle size={14} className="shrink-0" />
           <span>{error}</span>
         </div>
@@ -162,7 +162,7 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 text-emerald-800">
               <ShieldCheck size={16} className="shrink-0" />
-              <span className="text-[12px] font-black uppercase">
+              <span className="text-[13px] font-bold uppercase">
                 {creds.kind === 'created' ? 'Login created' : 'PIN reset'} - shown only once
               </span>
             </div>
@@ -175,25 +175,25 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
               <X size={14} />
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-2 text-[11px]">
+          <div className="grid grid-cols-2 gap-2 text-[12px]">
             <div className="p-2 bg-white rounded-lg border border-emerald-200">
-              <span className="block text-[9px] uppercase text-slate-500">Login ID</span>
+              <span className="block text-[11px] uppercase text-slate-700">Login ID</span>
               <span className="block font-mono font-bold text-slate-900 break-all">{creds.login_id}</span>
             </div>
             <div className="p-2 bg-white rounded-lg border border-emerald-200">
-              <span className="block text-[9px] uppercase text-slate-500">Mobile (also works)</span>
+              <span className="block text-[11px] uppercase text-slate-700">Mobile (also works)</span>
               <span className="block font-mono font-bold text-slate-900">{creds.mobile}</span>
             </div>
             <div className="col-span-2 p-2 bg-white rounded-lg border border-emerald-200">
-              <span className="block text-[9px] uppercase text-slate-500">8-digit PIN</span>
-              <span className="block font-mono font-black text-lg tracking-[0.25em] text-slate-900">{creds.pin}</span>
+              <span className="block text-[11px] uppercase text-slate-700">8-digit PIN</span>
+              <span className="block font-mono font-bold text-lg tracking-[0.25em] text-slate-900">{creds.pin}</span>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={copyDetails}
-              className="px-3 py-2 rounded-xl bg-slate-900 text-white text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-neutral-800 text-white text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
             >
               <Copy size={13} /> {copied ? 'Copied' : 'Copy details'}
             </button>
@@ -201,28 +201,28 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
               href={`https://wa.me/91${creds.mobile}?text=${encodeURIComponent(shareText)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold uppercase flex items-center gap-1.5"
+              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-bold uppercase flex items-center gap-1.5"
             >
               <MessageCircle size={13} /> Send on WhatsApp
             </a>
           </div>
-          <p className="text-[10px] font-normal text-emerald-800">
+          <p className="text-[11px] font-normal text-emerald-800">
             Save or send this now. The PIN cannot be shown again. If it is lost, use Reset PIN.
           </p>
         </div>
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 text-slate-400 text-[11px]">
+        <div className="flex items-center gap-2 text-slate-600 text-[12px]">
           <Loader2 size={13} className="animate-spin" /> Loading access details
         </div>
       ) : access?.has_login ? (
-        <div className="p-3 border border-slate-200 rounded-xl space-y-3 bg-white">
+        <div className="p-3 border border-slate-300 rounded-xl space-y-3 bg-white">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] uppercase text-slate-500">Login ID</span>
-            <span className="font-mono font-bold text-slate-900 text-[12px]">{access.login_id}</span>
+            <span className="text-[11px] uppercase text-slate-700">Login ID</span>
+            <span className="font-mono font-bold text-slate-900 text-[13px]">{access.login_id}</span>
             <span
-              className={`ml-auto text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+              className={`ml-auto text-[11px] font-bold px-2 py-0.5 rounded-md border ${
                 status === 'ACTIVE'
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : locked
@@ -234,29 +234,29 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 text-[11px] font-normal text-slate-600">
+          <div className="grid grid-cols-2 gap-2 text-[12px] font-normal text-slate-600">
             <div>
-              <span className="block text-[9px] uppercase text-slate-400">Mobile</span>
+              <span className="block text-[11.5px] font-semibold uppercase tracking-wide text-slate-700">Mobile</span>
               <span className="font-mono">{access.phone}</span>
             </div>
             <div>
-              <span className="block text-[9px] uppercase text-slate-400">Last sign-in</span>
+              <span className="block text-[11.5px] font-semibold uppercase tracking-wide text-slate-700">Last sign-in</span>
               <span>{fmtDateTime(access.last_login_at)}</span>
             </div>
             <div>
-              <span className="block text-[9px] uppercase text-slate-400">Signed-in devices</span>
+              <span className="block text-[11.5px] font-semibold uppercase tracking-wide text-slate-700">Signed-in devices</span>
               <span>{access.active_sessions ?? 0}</span>
             </div>
             {status !== 'ACTIVE' && access.block_reason && (
               <div>
-                <span className="block text-[9px] uppercase text-slate-400">Reason</span>
+                <span className="block text-[11.5px] font-semibold uppercase tracking-wide text-slate-700">Reason</span>
                 <span>{access.block_reason}</span>
               </div>
             )}
           </div>
 
           {guardStatus === 'TERMINATED' && (
-            <p className="text-[11px] font-normal text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+            <p className="text-[12px] font-normal text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
               This employee is marked Terminated, so the login stays switched off.
             </p>
           )}
@@ -266,7 +266,7 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
               type="button"
               onClick={resetPin}
               disabled={!!busy}
-              className="px-3 py-2 rounded-xl border border-slate-300 text-slate-800 hover:bg-slate-50 disabled:opacity-50 text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-xl border border-slate-300 text-slate-800 hover:bg-slate-50 disabled:opacity-50 text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
             >
               {busy === 'reset' ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Reset PIN
             </button>
@@ -275,7 +275,7 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
                 type="button"
                 onClick={deactivate}
                 disabled={!!busy}
-                className="px-3 py-2 rounded-xl border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-50 text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-xl border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-50 text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
               >
                 {busy === 'deactivate' ? <Loader2 size={13} className="animate-spin" /> : <Power size={13} />} Deactivate
               </button>
@@ -284,28 +284,28 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
                 type="button"
                 onClick={activate}
                 disabled={!!busy || guardStatus === 'TERMINATED'}
-                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
               >
                 {busy === 'activate' ? <Loader2 size={13} className="animate-spin" /> : <Power size={13} />}
                 {locked ? 'Unlock' : 'Activate'}
               </button>
             )}
           </div>
-          <p className="text-[10px] font-normal text-slate-400">
+          <p className="text-[11px] font-normal text-slate-600">
             Deactivating signs the guard out immediately. Sign in works with the Login ID or the mobile number.
           </p>
         </div>
       ) : (
-        <div className="p-3 border border-slate-200 rounded-xl space-y-2.5 bg-white">
-          <p className="text-[11px] font-normal text-slate-600">
+        <div className="p-3 border border-slate-300 rounded-xl space-y-2.5 bg-white">
+          <p className="text-[12px] font-normal text-slate-600">
             No login yet. The login ID is made from <b>VSFHS + last 4 digits of the mobile + birth day and month</b>, and a
             random 8-digit PIN is created.
           </p>
-          <div className="flex flex-wrap gap-2 text-[10px] font-bold">
-            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border ${mobileOk ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-500 border-slate-300'}`}>
+          <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border ${mobileOk ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-700 border-slate-300'}`}>
               {mobileOk ? <CheckCircle2 size={11} /> : <Circle size={11} />} 10-digit mobile
             </span>
-            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border ${dobOk ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-500 border-slate-300'}`}>
+            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border ${dobOk ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-700 border-slate-300'}`}>
               {dobOk ? <CheckCircle2 size={11} /> : <Circle size={11} />} Date of birth
             </span>
           </div>
@@ -313,11 +313,11 @@ export default function GuardAccessPanel({ guardId, mobile, dateOfBirth, guardSt
             type="button"
             onClick={createLogin}
             disabled={!!busy || !mobileOk || !dobOk}
-            className="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-[12px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
           >
             {busy === 'create' ? <Loader2 size={13} className="animate-spin" /> : <KeyRound size={13} />} Create login
           </button>
-          <p className="text-[10px] font-normal text-slate-400">
+          <p className="text-[11px] font-normal text-slate-600">
             Save the profile first if you just changed the mobile number or date of birth.
           </p>
         </div>
