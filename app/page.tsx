@@ -11,7 +11,7 @@ import Footer from '@/components/public/footer';
 export const metadata: Metadata = {
   title: 'Security Guard Agency in Indore, MP | Vidhya Security Force',
   description:
-    'Govt. PSARA Licensed security guards, armed bank gunmen, industrial factory gate sentries, and mechanized housekeeping across Indore, Bhopal, Pithampur & all 55 MP districts.',
+    'PSARA-licensed security guards, bank gunmen, factory gate security and housekeeping in Indore, Bhopal, Pithampur and all 55 MP districts.',
   keywords: [
     'security services in indore',
     'security guard agency indore',
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     canonical: 'https://vidhyasecurityforce.in',
   },
   openGraph: {
-    title: 'Vidhya Security Force & Housekeeping Services | Madhya Pradesh',
+    title: 'Vidhya Security Force & Housekeeping Services | MP',
     description:
       'Govt. PSARA Licensed security manpower and mechanized facility management across all MP industrial belts and 55 districts.',
     url: 'https://vidhyasecurityforce.in',
