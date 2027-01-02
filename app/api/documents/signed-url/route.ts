@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
+import { createClient } from '@supabase/supabase-js';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -21,6 +22,28 @@ const ALLOWED_DOCS = new Set([
   'professional-tax-certificate-p1.webp',
   'gumasta-license-p1.webp',
 ]);
+
+// Files uploaded from the admin panel live in the private Supabase bucket
+const UPLOADED = /^certificates\/[a-z0-9-]+\.(webp|jpe?g|png)$/i;
+
+async function readUploaded(filePath: string) {
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY! // server only
+  );
+
+  // Serve the file only if it belongs to a document marked public
+  const { data: rows, error } = await supabase
+    .from('documents')
+    .select('pages')
+    .eq('is_public', true);
+  if (error) throw error;
+  const isPublic = rows.some((row) => (row.pages as string[]).some((p) => p.endsWith(filePath)));
+  if (!isPublic) return null;
+
+  const { data } = await supabase.storage.from('compliance-vault').download(filePath);
+  return data ? Buffer.from(await data.arrayBuffer()) : null;
+}
 
 // Only allow requests that come from our own website pages (<img> tags).
 // Blocks: opening the image URL directly in a new tab, and other websites using our images.
@@ -51,24 +74,32 @@ export async function GET(req: NextRequest) {
     const rawFile = new URL(req.url).searchParams.get('file');
     if (!rawFile) return new NextResponse('Missing file parameter', { status: 400 });
 
-    const fileName = path.basename(rawFile);
-    if (!ALLOWED_DOCS.has(fileName)) {
-      return new NextResponse('Unauthorized document request', { status: 403 });
-    }
-
-    // Original files must be kept ONLY here (not in /public)
-    const filePath = path.join(process.cwd(), 'private_assets', 'certificates', fileName);
     let fileBuffer: Buffer;
-    try {
-      fileBuffer = await fs.readFile(filePath);
-    } catch {
-      return new NextResponse('Document not found', { status: 404 });
+    const ext = path.extname(rawFile).slice(1).toLowerCase();
+
+    if (UPLOADED.test(rawFile)) {
+      const uploaded = await readUploaded(rawFile);
+      if (!uploaded) return new NextResponse('Document not found', { status: 404 });
+      fileBuffer = uploaded;
+    } else {
+      const fileName = path.basename(rawFile);
+      if (!ALLOWED_DOCS.has(fileName)) {
+        return new NextResponse('Unauthorized document request', { status: 403 });
+      }
+
+      // Original files must be kept ONLY here (not in /public)
+      const filePath = path.join(process.cwd(), 'private_assets', 'certificates', fileName);
+      try {
+        fileBuffer = await fs.readFile(filePath);
+      } catch {
+        return new NextResponse('Document not found', { status: 404 });
+      }
     }
 
     return new NextResponse(new Uint8Array(fileBuffer), {
       status: 200,
       headers: {
-        'Content-Type': 'image/webp',
+        'Content-Type': `image/${ext === 'jpg' ? 'jpeg' : ext}`,
         'Content-Length': fileBuffer.length.toString(),
         'Cache-Control': 'private, max-age=300',
         'Content-Disposition': 'inline',

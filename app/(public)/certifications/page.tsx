@@ -251,9 +251,20 @@ export default function CertificationsPage() {
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [modalLandscape, setModalLandscape] = useState<boolean>(false);
 
+  const [uploadedDocs, setUploadedDocs] = useState<CertificateDoc[]>([]);
+
+  // Documents added from the admin panel
+  useEffect(() => {
+    fetch('/api/documents/public')
+      .then((res) => (res.ok ? res.json() : []))
+      .then(setUploadedDocs)
+      .catch(() => setUploadedDocs([]));
+  }, []);
+
+  const allDocs = [...uploadedDocs, ...certificationRecords];
   const filteredDocs = activeFilter === 'ALL'
-    ? certificationRecords
-    : certificationRecords.filter((doc) => doc.category === activeFilter);
+    ? allDocs
+    : allDocs.filter((doc) => doc.category === activeFilter);
 
   const openViewer = (doc: CertificateDoc) => {
     setSelectedDoc(doc);

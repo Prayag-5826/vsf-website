@@ -98,7 +98,7 @@ export default function AdminDocumentsPage() {
       // 1. Upload all page files to Supabase Storage
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const fileExt = file.name.split('.').pop();
+        const fileExt = file.name.split('.').pop()?.toLowerCase();
         const fileName = `${category.toLowerCase()}-${Date.now()}-p${i + 1}.${fileExt}`;
         const filePath = `certificates/${fileName}`;
 
@@ -108,11 +108,7 @@ export default function AdminDocumentsPage() {
 
         if (uploadError) throw uploadError;
 
-        const { data: urlData } = supabase.storage
-          .from('compliance-vault')
-          .getPublicUrl(filePath);
-
-        uploadedUrls.push(urlData.publicUrl);
+        uploadedUrls.push(filePath); // bucket is private: store the path only
       }
 
       // 2. Insert Complete Metadata Record
@@ -163,6 +159,21 @@ export default function AdminDocumentsPage() {
         prev.map((d) => (d.id === id ? { ...d, is_public: !currentStatus } : d))
       );
     }
+  };
+
+  // Opens a private file using a link that expires in 60 seconds
+  const openPage = async (stored: string) => {
+    const filePath = stored.split('/compliance-vault/').pop()!;
+    const tab = window.open('', '_blank');
+    const { data, error } = await supabase.storage
+      .from('compliance-vault')
+      .createSignedUrl(filePath, 60);
+    if (error || !data) {
+      tab?.close();
+      alert(error?.message ?? 'Could not open the file');
+      return;
+    }
+    if (tab) tab.location.href = data.signedUrl;
   };
 
   const deleteDocument = async (id: string) => {
@@ -346,7 +357,7 @@ export default function AdminDocumentsPage() {
             type="file"
             required
             multiple
-            accept="image/*,application/pdf"
+            accept="image/jpeg,image/png,image/webp"
             onChange={(e) => setFiles(e.target.files)}
             className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-100 dark:file:bg-slate-800 file:text-slate-700 dark:file:text-slate-200 hover:file:bg-slate-200"
           />
@@ -457,15 +468,14 @@ export default function AdminDocumentsPage() {
                     </td>
                     <td className="py-3.5 px-5 text-right space-x-2">
                       {doc.pages?.[0] && (
-                        <a
-                          href={doc.pages[0]}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => openPage(doc.pages[0])}
                           className="inline-flex p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                           title="Inspect Primary Page"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
+                        </button>
                       )}
                       <button
                         onClick={() => deleteDocument(doc.id)}
