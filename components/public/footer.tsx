@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import Image from 'next/image';
+import CopyrightYear from './CopyrightYear';
 import {
   PhoneCall,
   MapPin,
@@ -276,7 +277,7 @@ export default function Footer() {
         {/* Bottom Legal Links Bar */}
         <div className="pt-6 flex flex-col sm:flex-row justify-between items-center gap-4 text-xs font-sans text-slate-400">
           <div>
-            &copy; {new Date().getFullYear()} Vidhya Security Force &amp; Housekeeping Services. All rights reserved.
+            &copy; <CopyrightYear /> Vidhya Security Force &amp; Housekeeping Services. All rights reserved.
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-6">
